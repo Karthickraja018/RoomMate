@@ -42,6 +42,7 @@ Supabase supplies private media storage, row-level security, household-scoped Re
 | P8.2 | Locally verified | P7.3, P7.2, P6.3 | All ten database tests and the full build check passed. A clean local Supabase stack applied all ten migrations. Browser checks covered signed-in workflows, household isolation, concurrent replacement claims, private attachments, shopping, partial payments, mobile routes, and notification preferences. Hosted acceptance checks require a migrated stage. |
 | P8.3 | Dashboard verified in production | P8.1 | Applied all ten migrations to production Supabase. Verified that the Vercel confirmation callback opens the signed-in dashboard, household setup loads after a reload, and signed-out requests redirect to login. |
 | P8.4 | Pending full hosted verification | P8.2, P8.3 | The Vercel site and production database are online. Verify the latest application build and run the full hosted acceptance checks before closing the rollout. |
+| P8.5 | Implemented | P8.1 | Add a web app manifest, RoomMate icons, and a standalone dashboard launch for browser installation. |
 
 Recommended delivery order begins with P1, then task templates and recurrence, availability and assignment, replacements and swaps, verification and contributions, grocery lists and the expense ledger, shopping trips, settlements, notifications and gamification, then release. The expense ledger is a dependency for recording a shopping trip with a linked expense.
 

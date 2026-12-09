@@ -2,6 +2,10 @@
 
 RoomMate is a household management app built with Next.js and Supabase for deployment on Vercel. The [implementation tracker](IMPLEMENTATION_PLAN.md) maps the BRD to the development backlog and records verification and deployment status.
 
+## Install RoomMate
+
+Open the deployed site in Chrome and choose **Install** from the browser menu. On iPhone, open the site in Safari, choose **Share → Add to Home Screen**, and turn on **Open as Web App**. RoomMate opens the dashboard in its own window and uses an internet connection for household data.
+
 ## Local development
 
 1. Install Node.js 24, Docker, and Supabase CLI v3. Install the application dependencies with `npm ci`.
