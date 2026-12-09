@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Plus } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
+import { PageHead } from "@/components/page-head";
 import { SplitFields } from "@/components/split-fields";
 import { requireIdentity } from "@/lib/auth";
 import { householdMembers } from "@/lib/dashboard-data";
@@ -12,12 +14,13 @@ import { ItemFields, type GroceryItem } from "./item-fields";
 
 export const metadata = { title: "Groceries" };
 
-export default async function Groceries({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
+export default async function Groceries({ searchParams }: { searchParams: Promise<{ state?: string; add?: string }> }) {
   const { client, userId } = await requireIdentity();
   const membership = await getMembership();
   if (!membership) redirect("/dashboard");
   const home = membership.household_id;
-  const view = (await searchParams).state === "purchased" ? "purchased" : "pending";
+  const query = await searchParams;
+  const view = query.state === "purchased" ? "purchased" : "pending";
   const [household, members, list, work, trips] = await Promise.all([
     client.from("households").select("time_zone").eq("id", home).single(),
     householdMembers(client, home),
@@ -38,99 +41,116 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
   const name = (person: string) => members.find((entry) => entry.id === person)?.name ?? "Former roommate";
   const tripId = randomUUID();
 
+  const shopperLine = shopper
+    ? shopper.assignee ? `${name(shopper.assignee)}${ownChore ? " (you)" : ""} is shopping · due ${format.format(new Date(shopper.due_at))}` : "Waiting for someone to take the shopping"
+    : null;
+
   return (
     <>
-      <h1 className="mb-4 text-4xl font-bold tracking-tight">Groceries</h1>
-      <nav aria-label="Grocery views" className="mb-5 flex gap-4 text-sm">
-        <Link className={view === "pending" ? "font-bold" : "text-link"} href="/dashboard/groceries" aria-current={view === "pending" ? "page" : undefined}>Shopping list</Link>
-        <Link className={view === "purchased" ? "font-bold" : "text-link"} href="/dashboard/groceries?state=purchased" aria-current={view === "purchased" ? "page" : undefined}>Purchased</Link>
+      <PageHead title="Groceries" sub={view === "pending" ? (items.length ? `${items.length} on the list${items.some((item) => item.urgent) ? `, ${items.filter((item) => item.urgent).length} urgent` : ""}` : "The list is empty") : "Past shopping trips"} />
+      <nav aria-label="Grocery views" className="seg mb-4">
+        <Link href="/dashboard/groceries" aria-current={view === "pending" ? "page" : undefined}>Shopping list</Link>
+        <Link href="/dashboard/groceries?state=purchased" aria-current={view === "purchased" ? "page" : undefined}>Purchased</Link>
       </nav>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        {view === "pending" ? <section className="panel">
-          <h2 className="section-title mb-3">Pending items</h2>
-          {!items.length && <p className="muted text-sm">Nothing on the shopping list yet.</p>}
-          <ul className="divide-y divide-[var(--line)]">
-            {items.map((item) => (
-              <li className="py-3" id={`item-${item.id}`} key={item.id}>
-                <h3 className="font-semibold">{item.name}{item.urgent ? " · Urgent" : ""}</h3>
-                <p className="muted text-sm">{item.quantity} {item.unit} · {item.category}{item.estimate_paise != null && ` · est. ${money(item.estimate_paise)}`}</p>
-                {item.notes && <p className="text-sm">{item.notes}</p>}
-                <details className="mt-2">
-                  <summary className="text-link cursor-pointer text-sm">Edit item</summary>
-                  <div className="mt-3 grid gap-3">
-                    <ActionForm action={saveItem.bind(null, home, item.id)} label="Save item" secondary><ItemFields item={item} /></ActionForm>
-                    <ActionForm action={removeItem.bind(null, home, item.id)} label="Remove item" secondary>{null}</ActionForm>
+      <div className="split">
+        <div className="stack">
+          {view === "pending" ? <>
+            <details className="disclosure" open={query.add === "1"}>
+              <summary className="disclosure-bar primary"><Plus size={20} aria-hidden="true" />Add an item</summary>
+              <div className="disclosure-body">
+                <div className="panel"><ActionForm action={saveItem.bind(null, home, null)} label="Add to list"><ItemFields focus={query.add === "1"} /></ActionForm></div>
+              </div>
+            </details>
+            <ul className="panel panel-flush rows">
+              {!items.length && <li className="empty">Nothing on the shopping list yet. Add what you’re running out of.</li>}
+              {items.map((item) => (
+                <li id={`item-${item.id}`} className="scroll-mt-20" key={item.id}>
+                  <div className="row-main">
+                    <div className="grow">
+                      <p className="row-title">{item.name}</p>
+                      <p className="row-meta">{item.quantity} {item.unit} · {item.category}{item.estimate_paise != null && ` · about ${money(item.estimate_paise)}`}</p>
+                      {item.notes && <p className="mt-1 text-sm">{item.notes}</p>}
+                    </div>
+                    {item.urgent && <span className="chip chip-bad">Urgent</span>}
                   </div>
-                </details>
-              </li>
-            ))}
-          </ul>
-        </section> : <section className="panel">
-          <h2 className="section-title mb-3">Shopping trips</h2>
-          {!trips.data.length && <p className="muted text-sm">No purchases recorded yet.</p>}
-          <ul className="divide-y divide-[var(--line)]">{trips.data.map((trip) => (
-            <li key={trip.id} id={`trip-${trip.id}`} className="scroll-mt-4 py-3">
-              <h3 className="font-semibold">{trip.purchased_on} · {name(trip.buyer_id)} · {money(trip.total_paise)}</h3>
-              <ul className="my-2 space-y-1 text-sm">
-                {trip.shopping_trip_items.map((line) => <li key={line.item_id}>{line.name} · {line.actual_quantity} {line.unit} · {money(line.price_paise)}</li>)}
-              </ul>
-              <Link className="text-link text-sm" href={`/dashboard/expenses/${trip.expense_id}`}>Expense and receipt</Link>
-              <Link className="text-link ml-3 text-sm" href={`/dashboard/chores/${trip.task_id}`}>Chore review</Link>
-            </li>
-          ))}</ul>
-        </section>}
-        <div className="grid gap-4">
-          <section className="panel">
-            <h2 className="section-title mb-3">Shopping responsibility</h2>
-            {shopper ? (
-              <>
-                <p className="mb-2 text-sm">{shopper.assignee ? `${name(shopper.assignee)} is shopping` : "Waiting for a shopper"} · due {format.format(new Date(shopper.due_at))}</p>
-                <Link className="text-link mb-3 inline-block text-sm" href={`/dashboard/chores/${shopper.task_id}`}>See shopping chore</Link>
-                {canClaim && <ActionForm action={claimShopping.bind(null, home, shopper.task_id)} label="Take the shopping chore">{null}</ActionForm>}
-                {ownChore && items.length > 0 && (
-                  <details className="mt-2">
-                    <summary className="text-link cursor-pointer text-sm">Record purchases</summary>
-                    <div className="mt-3">
-                      <ActionForm action={recordTrip.bind(null, home, tripId, shopper.task_id)} label="Save trip and submit chore">
-                        <label className="field">Shopping date<input name="date" type="date" required defaultValue={day} /></label>
-                        <fieldset className="rounded-lg border border-[var(--line)] px-3 pb-3">
-                          <legend className="px-1 text-sm font-semibold">Purchased items and actual costs</legend>
-                          {items.map((item) => (
-                            <div className="grid gap-2 border-b border-[var(--line)] py-2 last:border-0" key={item.id}>
-                              <label className="flex items-center gap-2 text-sm"><input name="item" type="checkbox" value={item.id} /> {item.name}</label>
-                              <div className="grid gap-2 sm:grid-cols-2">
-                                <label className="field">Quantity ({item.unit}) <span className="sr-only">for {item.name}</span>
-                                  <input name={`quantity-${item.id}`} type="number" min="0.001" step="0.001" defaultValue={item.quantity} />
-                                </label>
-                                <label className="field">Total cost in ₹ <span className="sr-only">for {item.name}</span>
-                                  <input name={`price-${item.id}`} type="number" min="0" step="0.01" />
-                                </label>
-                              </div>
-                            </div>
-                          ))}
-                        </fieldset>
-                        <SplitFields members={members.filter((member) => member.active)} />
-                        <label className="field">Receipt (optional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></label>
-                      </ActionForm>
+                  <details className="disclosure disclosure-quiet">
+                    <summary>Edit or remove</summary>
+                    <div className="disclosure-body grid gap-4">
+                      <ActionForm action={saveItem.bind(null, home, item.id)} label="Save changes" secondary><ItemFields item={item} /></ActionForm>
+                      <ActionForm action={removeItem.bind(null, home, item.id)} label="Remove from list" danger small>{null}</ActionForm>
                     </div>
                   </details>
-                )}
-              </>
-            ) : items.length > 0 ? (
-              <ActionForm action={requestShopping.bind(null, home)} label="Request a shopper" secondary>
-                <p className="muted text-sm">Times use {zone}.</p>
-                <div className="grid gap-3 sm:grid-cols-2">
+                </li>
+              ))}
+            </ul>
+          </> : <>
+            {!trips.data.length && <p className="panel muted text-sm">No purchases recorded yet.</p>}
+            <ul className="panel panel-flush rows">{trips.data.map((trip) => (
+              <li key={trip.id} id={`trip-${trip.id}`} className="scroll-mt-20">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="row-title">{trip.purchased_on}</p><p className="font-bold">{money(trip.total_paise)}</p>
+                </div>
+                <p className="row-meta">Bought by {name(trip.buyer_id)}</p>
+                <ul className="my-2 space-y-1 text-sm">
+                  {trip.shopping_trip_items.map((line) => <li key={line.item_id} className="flex justify-between gap-3"><span>{line.name} · {line.actual_quantity} {line.unit}</span><span className="muted">{money(line.price_paise)}</span></li>)}
+                </ul>
+                <div className="flex flex-wrap gap-x-4">
+                  <Link className="text-link text-sm" href={`/dashboard/expenses/${trip.expense_id}`}>Expense and receipt</Link>
+                  <Link className="text-link text-sm" href={`/dashboard/chores/${trip.task_id}`}>Chore review</Link>
+                </div>
+              </li>
+            ))}</ul>
+          </>}
+        </div>
+        <section className={`panel ${shopper && !shopper.assignee ? "tone-warn panel-tint" : ""}`}>
+          <h2 className="section-title mb-1">Who’s shopping</h2>
+          {shopper ? (
+            <>
+              <p className="mb-3 text-sm">{shopperLine}</p>
+              <Link className="text-link mb-3 inline-block text-sm" href={`/dashboard/chores/${shopper.task_id}`}>See the shopping chore</Link>
+              {canClaim && <ActionForm action={claimShopping.bind(null, home, shopper.task_id)} label="I’ll do the shopping">{null}</ActionForm>}
+              {ownChore && items.length > 0 && (
+                <details className="disclosure" open>
+                  <summary className="disclosure-bar primary">Record what you bought</summary>
+                  <div className="disclosure-body">
+                    <ActionForm action={recordTrip.bind(null, home, tripId, shopper.task_id)} label="Save trip and mark chore done">
+                      <label className="field">Shopping date<input name="date" type="date" required defaultValue={day} /></label>
+                      <fieldset className="fieldset">
+                        <legend>Tick what you bought and enter the cost</legend>
+                        {items.map((item) => (
+                          <div className="grid gap-1 border-b border-[var(--line)] py-2 last:border-0" key={item.id}>
+                            <label className="check"><input name="item" type="checkbox" value={item.id} /> {item.name}</label>
+                            <div className="grid grid-cols-2 gap-2">
+                              <label className="field">Quantity ({item.unit}) <span className="sr-only">for {item.name}</span>
+                                <input name={`quantity-${item.id}`} type="number" inputMode="decimal" min="0.001" step="0.001" defaultValue={item.quantity} />
+                              </label>
+                              <label className="field">Cost in ₹ <span className="sr-only">for {item.name}</span>
+                                <input name={`price-${item.id}`} type="number" inputMode="decimal" min="0" step="0.01" />
+                              </label>
+                            </div>
+                          </div>
+                        ))}
+                      </fieldset>
+                      <SplitFields members={members.filter((member) => member.active)} />
+                      <label className="field">Receipt (optional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></label>
+                    </ActionForm>
+                  </div>
+                </details>
+              )}
+            </>
+          ) : items.length > 0 ? (
+            <>
+              <p className="muted mb-3 text-sm">Nobody is on the shopping run yet. Pick a day and time, and a roommate can take it.</p>
+              <ActionForm action={requestShopping.bind(null, home)} label="Ask for a shopper">
+                <div className="grid grid-cols-2 gap-3">
                   <label className="field">Shopping date<input name="date" type="date" required defaultValue={day} /></label>
                   <label className="field">Due time<input name="time" type="time" required defaultValue="19:00" /></label>
                 </div>
+                <p className="muted text-sm">Times use {zone}.</p>
               </ActionForm>
-            ) : <p className="muted text-sm">Add an item to request a shopper.</p>}
-          </section>
-          <section className="panel">
-            <h2 className="section-title mb-3">Add a grocery item</h2>
-            <ActionForm action={saveItem.bind(null, home, null)} label="Add item"><ItemFields /></ActionForm>
-          </section>
-        </div>
+            </>
+          ) : <p className="muted text-sm">Add an item to ask for a shopper.</p>}
+        </section>
       </div>
     </>
   );

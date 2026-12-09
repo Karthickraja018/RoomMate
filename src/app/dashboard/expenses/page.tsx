@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Plus } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
+import { Avatar } from "@/components/avatar";
+import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { householdMembers } from "@/lib/dashboard-data";
 import { amountInput, categorySuggestions, money, simplifyBalances } from "@/lib/finance";
@@ -11,7 +14,8 @@ import { ExpenseFields } from "./expense-fields";
 
 export const metadata = { title: "Expenses" };
 
-export default async function Expenses() {
+export default async function Expenses({ searchParams }: { searchParams: Promise<{ add?: string }> }) {
+  const query = await searchParams;
   const { client, userId } = await requireIdentity();
   const membership = await getMembership();
   if (!membership) redirect("/dashboard");
@@ -38,93 +42,134 @@ export default async function Expenses() {
   const expenseId = randomUUID();
   const settlementId = randomUUID();
 
+  const mine = balances.find((balance) => balance.member_id === userId)?.net_paise ?? 0;
+  const mineToPay = suggestions.filter((entry) => entry.sender === userId);
+  const mineToGet = suggestions.filter((entry) => entry.receiver === userId);
+  const requested: Record<string, string> = { paid: "Paid", requested: "Waiting for payment", cancelled: "Cancelled" };
+
   return (
     <>
-      <h1 className="mb-6 text-4xl font-bold tracking-tight">Expenses</h1>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <div className="grid gap-4">
-          <section className="panel">
-            <h2 className="section-title mb-3">Household balances</h2>
-            <ul className="divide-y divide-[var(--line)]">
+      <PageHead title="Expenses" />
+      <div className="split">
+        <div className="stack">
+          <section className={`panel panel-tint ${mine > 0 ? "tone-ok" : mine < 0 ? "tone-bad" : ""}`}>
+            <p className="row-meta">Your balance</p>
+            <p className="page-title mt-1">{mine > 0 ? `You’re owed ${money(mine)}` : mine < 0 ? `You owe ${money(-mine)}` : "You’re all settled up"}</p>
+            {(mineToPay.length > 0 || mineToGet.length > 0) && (
+              <ul className="mt-3 space-y-1 text-[.95rem]">
+                {mineToPay.map((entry) => <li key={entry.receiver}>Pay <strong>{name(entry.receiver)}</strong> {money(entry.amount)}</li>)}
+                {mineToGet.map((entry) => <li key={entry.sender}><strong>{name(entry.sender)}</strong> should pay you {money(entry.amount)}</li>)}
+              </ul>
+            )}
+          </section>
+
+          <details className="disclosure" open={query.add === "1"} id="add">
+            <summary className="disclosure-bar primary"><Plus size={20} aria-hidden="true" />Record an expense</summary>
+            <div className="disclosure-body">
+              <div className="panel">
+                <ActionForm action={saveExpense.bind(null, home, expenseId, null)} label="Save expense">
+                  <ExpenseFields formId={expenseId} members={members} viewer={userId} date={day} categories={categories} />
+                </ActionForm>
+                {admin && <details className="disclosure disclosure-quiet mt-3">
+                  <summary>Manage suggested categories</summary>
+                  <div className="disclosure-body">
+                    <ActionForm action={saveExpenseCategory.bind(null, home)} label="Save category" secondary small>
+                      <label className="field">Category name<input name="name" minLength={2} maxLength={60} required /></label>
+                      <label className="check"><input name="enabled" type="checkbox" defaultChecked /> Show in expense suggestions</label>
+                    </ActionForm>
+                    <p className="muted mt-2 text-sm">{categories.join(", ")}</p>
+                  </div>
+                </details>}
+              </div>
+            </div>
+          </details>
+
+          <section>
+            <div className="section-head"><h2 className="section-title">Recent expenses</h2></div>
+            <ul className="panel panel-flush rows">
+              {!expenses.data.length && <li className="empty">No expenses yet. Record rent, bills, or anything you split.</li>}
+              {expenses.data.map((expense) => (
+                <li key={expense.id}>
+                  <Link href={`/dashboard/expenses/${expense.id}`} className="row-link row-main">
+                    <Avatar name={name(expense.payer_id)} id={expense.payer_id} size={36} />
+                    <span className="grow">
+                      <span className="row-title block">{expense.description}</span>
+                      <span className="row-meta block">{name(expense.payer_id)} paid · {expense.category} · {expense.purchased_on}</span>
+                    </span>
+                    <span className="font-bold">{money(expense.total_paise)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+
+        <div className="stack">
+          <section>
+            <div className="section-head"><h2 className="section-title">Who owes what</h2></div>
+            <ul className="panel panel-flush rows">
               {balances.map((balance) => (
-                <li className="flex flex-wrap justify-between gap-2 py-2 text-sm" key={balance.member_id}>
-                  <span className="font-semibold">{name(balance.member_id)}{balance.member_id === userId ? " (you)" : ""}</span>
-                  <span className="muted">{balance.net_paise === 0 ? "Settled" : `${balance.net_paise > 0 ? "To receive" : "To pay"} ${money(Math.abs(balance.net_paise))}`}</span>
+                <li className="row-main" key={balance.member_id}>
+                  <Avatar name={name(balance.member_id)} id={balance.member_id} size={34} />
+                  <span className="grow row-title">{name(balance.member_id)}{balance.member_id === userId ? " (you)" : ""}</span>
+                  <span className={`chip ${balance.net_paise > 0 ? "chip-ok" : balance.net_paise < 0 ? "chip-bad" : ""}`}>
+                    {balance.net_paise === 0 ? "Settled" : `${balance.net_paise > 0 ? "Gets" : "Owes"} ${money(Math.abs(balance.net_paise))}`}
+                  </span>
                 </li>
               ))}
             </ul>
             {suggestions.length > 0 && (
-              <div className="mt-4 rounded-lg bg-[var(--soft)] p-3">
-                <h3 className="mb-1 text-sm font-semibold">Suggested payments</h3>
+              <div className="panel tone-info panel-tint mt-3">
+                <h3 className="mb-1 font-semibold">Fewest payments to settle up</h3>
                 <ul className="space-y-1 text-sm">{suggestions.map((entry) => (
                   <li key={`${entry.sender}-${entry.receiver}`}>{name(entry.sender)} pays {name(entry.receiver)} {money(entry.amount)}</li>
                 ))}</ul>
               </div>
             )}
           </section>
-          <section className="panel">
-            <h2 className="section-title mb-3">Recent expenses</h2>
-            {!expenses.data.length && <p className="muted text-sm">No expenses recorded yet.</p>}
-            <ul className="divide-y divide-[var(--line)]">
-              {expenses.data.map((expense) => (
-                <li className="flex flex-wrap items-start justify-between gap-2 py-3" key={expense.id}>
-                  <div>
-                    <Link className="text-link" href={`/dashboard/expenses/${expense.id}`}>{expense.description}</Link>
-                    <p className="muted text-sm">{expense.category} · {expense.purchased_on} · {name(expense.payer_id)}</p>
-                  </div>
-                  <span className="font-semibold">{money(expense.total_paise)}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
-        <div className="grid gap-4">
-          <section className="panel">
-            <h2 className="section-title mb-4">Record an expense</h2>
-            <ActionForm action={saveExpense.bind(null, home, expenseId, null)} label="Save expense">
-              <ExpenseFields formId={expenseId} members={members} viewer={userId} date={day} categories={categories} />
-            </ActionForm>
-            {admin && <details className="mt-4">
-              <summary className="text-link cursor-pointer text-sm">Manage suggested categories</summary>
-              <div className="mt-3">
-                <ActionForm action={saveExpenseCategory.bind(null, home)} label="Save category" secondary>
-                  <label className="field">Category name<input name="name" minLength={2} maxLength={60} required /></label>
-                  <label className="flex items-center gap-2 text-sm"><input name="enabled" type="checkbox" defaultChecked /> Show in expense suggestions</label>
-                </ActionForm>
-                <p className="muted mt-2 text-sm">{categories.join(", ")}</p>
-              </div>
-            </details>}
-          </section>
-          <section className="panel">
-            <h2 className="section-title mb-3">Settlements</h2>
+
+          <section>
+            <div className="section-head"><h2 className="section-title">Payments</h2></div>
             {first && (
-              <ActionForm action={recordSettlement.bind(null, home, settlementId)} label="Save settlement" secondary>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="field">Sender
-                    <select name="sender" required defaultValue={first.sender}>
-                      {balances.filter((balance) => balance.net_paise < 0).map((entry) => <option key={entry.member_id} value={entry.member_id}>{name(entry.member_id)}</option>)}
-                    </select>
-                  </label>
-                  <label className="field">Recipient
-                    <select name="receiver" required defaultValue={first.receiver}>
-                      {balances.filter((balance) => balance.net_paise > 0).map((entry) => <option key={entry.member_id} value={entry.member_id}>{name(entry.member_id)}</option>)}
-                    </select>
-                  </label>
-                  <label className="field">Amount in ₹<input name="amount" type="number" step="0.01" min="0.01" required defaultValue={amountInput(first.amount)} /></label>
-                  <label className="field">Status<select name="state"><option value="paid">Payment made</option><option value="request">Request payment</option></select></label>
+              <details className="disclosure mb-3">
+                <summary className="disclosure-bar">Record a payment</summary>
+                <div className="disclosure-body">
+                  <div className="panel">
+                    <ActionForm action={recordSettlement.bind(null, home, settlementId)} label="Save payment">
+                      <div className="form-grid">
+                        <label className="field">From
+                          <select name="sender" required defaultValue={first.sender}>
+                            {balances.filter((balance) => balance.net_paise < 0).map((entry) => <option key={entry.member_id} value={entry.member_id}>{name(entry.member_id)}</option>)}
+                          </select>
+                        </label>
+                        <label className="field">To
+                          <select name="receiver" required defaultValue={first.receiver}>
+                            {balances.filter((balance) => balance.net_paise > 0).map((entry) => <option key={entry.member_id} value={entry.member_id}>{name(entry.member_id)}</option>)}
+                          </select>
+                        </label>
+                        <label className="field">Amount in ₹<input name="amount" type="number" inputMode="decimal" step="0.01" min="0.01" required defaultValue={amountInput(first.amount)} /></label>
+                        <label className="field">What happened<select name="state"><option value="paid">Payment made</option><option value="request">Request payment</option></select></label>
+                      </div>
+                    </ActionForm>
+                  </div>
                 </div>
-              </ActionForm>
+              </details>
             )}
-            {payments.data.length === 0 && <p className="muted mt-3 text-sm">No payment history yet.</p>}
-            <ul className="mt-3 divide-y divide-[var(--line)]">
+            <ul className="panel panel-flush rows">
+              {payments.data.length === 0 && <li className="empty">No payments yet.</li>}
               {payments.data.map((entry) => (
-                <li className="py-3 text-sm" key={entry.id} id={`settlement-${entry.id}`}>
-                  <p className="font-medium">{name(entry.sender_id)} → {name(entry.receiver_id)} · {money(entry.amount_paise)}</p>
-                  <p className="muted">{entry.state}</p>
+                <li key={entry.id} id={`settlement-${entry.id}`} className="scroll-mt-20">
+                  <div className="row-main">
+                    <span className="grow">
+                      <span className="row-title block">{name(entry.sender_id)} → {name(entry.receiver_id)}</span>
+                      <span className="row-meta block">{requested[entry.state] ?? entry.state}</span>
+                    </span>
+                    <span className="font-bold">{money(entry.amount_paise)}</span>
+                  </div>
                   {entry.state === "requested" && (admin || [entry.sender_id, entry.receiver_id, entry.recorded_by].includes(userId)) && (
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <ActionForm action={resolveSettlement.bind(null, home, entry.id, true)} label="Record as paid" secondary>{null}</ActionForm>
-                      <ActionForm action={resolveSettlement.bind(null, home, entry.id, false)} label="Cancel request" secondary>{null}</ActionForm>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <ActionForm action={resolveSettlement.bind(null, home, entry.id, true)} label="Mark as paid" small>{null}</ActionForm>
+                      <ActionForm action={resolveSettlement.bind(null, home, entry.id, false)} label="Cancel request" secondary small>{null}</ActionForm>
                     </div>
                   )}
                 </li>

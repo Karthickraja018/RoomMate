@@ -1,5 +1,6 @@
+import { LogOut } from "lucide-react";
+import { AppNav, InboxBell } from "@/components/app-nav";
 import { Brand } from "@/components/brand";
-import Link from "next/link";
 import { requireIdentity } from "@/lib/auth";
 import { getMembership } from "@/lib/households";
 import { defaultNoticePreferences, type NoticePreferences } from "@/lib/notification-preferences";
@@ -16,35 +17,44 @@ export default async function DashboardLayout({ children }: { children: React.Re
     client.from("households").select("time_zone").eq("id", membership.household_id).single(),
     client.from("notification_preferences").select("tone,sound,quiet_start,quiet_end,cooldown_minutes")
       .eq("household_id", membership.household_id).eq("member_id", userId).maybeSingle(),
+    client.from("chore_notifications").select("id", { count: "exact", head: true })
+      .eq("household_id", membership.household_id).eq("recipient_id", userId).is("read_at", null),
   ]) : null;
+  const unread = live?.[2].count ?? 0;
+
+  const signOutForm = (
+    <form action={signOut} className="grid gap-2">
+      {typeof email === "string" && <p className="muted truncate px-2 text-sm">{email}</p>}
+      <button className="button button-secondary button-small"><LogOut size={16} aria-hidden="true" />Sign out</button>
+    </form>
+  );
+
+  if (!membership) {
+    return (
+      <>
+        <header className="app-top" style={{ display: "block" }}>
+          <div className="app-top-inner"><Brand href="/dashboard" />
+            <form action={signOut}><button className="button button-secondary button-small"><LogOut size={16} aria-hidden="true" />Sign out</button></form>
+          </div>
+        </header>
+        <main className="page">{children}</main>
+      </>
+    );
+  }
+
   return (
     <>
-      <header className="border-b border-[var(--line)] bg-white">
-        <div className="wrap flex flex-wrap items-center justify-between gap-3 py-4">
-          <Brand href="/dashboard" />
-          {membership && (
-            <nav aria-label="Household navigation" className="flex flex-wrap gap-4 text-sm font-semibold">
-              <Link href="/dashboard">Household</Link>
-              <Link href="/dashboard/chores">Chores</Link>
-              <Link href="/dashboard/availability">Availability</Link>
-              <Link href="/dashboard/groceries">Groceries</Link>
-              <Link href="/dashboard/expenses">Expenses</Link>
-              <Link href="/dashboard/contributions">Contributions</Link>
-              <Link href="/dashboard/activity">Activity</Link>
-              <Link href="/dashboard/inbox">Inbox</Link>
-            </nav>
-          )}
-          <form action={signOut} className="flex flex-wrap items-center gap-3">
-            {typeof email === "string" && <span className="muted hidden max-w-52 truncate text-sm sm:inline">{email}</span>}
-            <button className="button button-secondary">Sign out</button>
-          </form>
-        </div>
-      </header>
-      <main className="wrap py-8 sm:py-10">
-        {membership && live?.[0].data && <HouseholdLive member={userId} household={membership.household_id}
-          preferences={(live[1].data ?? defaultNoticePreferences) as NoticePreferences} zone={live[0].data.time_zone} />}
-        {children}
-      </main>
+      <AppNav unread={unread}>{signOutForm}</AppNav>
+      <div className="app-body">
+        <header className="app-top">
+          <div className="app-top-inner"><Brand href="/dashboard" /><InboxBell unread={unread} /></div>
+        </header>
+        <main className="page">
+          {live?.[0].data && <HouseholdLive member={userId} household={membership.household_id}
+            preferences={(live[1].data ?? defaultNoticePreferences) as NoticePreferences} zone={live[0].data.time_zone} />}
+          {children}
+        </main>
+      </div>
     </>
   );
 }

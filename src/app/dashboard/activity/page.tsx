@@ -1,29 +1,14 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { PageHead } from "@/components/page-head";
 import { StatGrid } from "@/components/stat-grid";
 import { requireIdentity } from "@/lib/auth";
 import { householdMembers } from "@/lib/dashboard-data";
+import { activityLabels as names } from "@/lib/activity-labels";
 import { getMembership } from "@/lib/households";
 
 export const metadata = { title: "Activity" };
 const pageSize = 25;
-const names: Record<string, string> = {
-  household_created: "Created the household", invitation_created: "Created an invitation", member_joined: "Joined the household",
-  member_updated: "Updated household membership", settings_updated: "Updated household settings",
-  template_created: "Created a recurring chore", template_updated: "Updated a recurring chore",
-  task_created: "Created a chore", task_generated: "Generated a recurring chore", task_cancelled: "Cancelled a chore",
-  availability_saved: "Set availability", availability_ended: "Became available", availability_cancelled: "Cancelled an availability window",
-  chore_assigned: "Assigned a chore", chore_replacement_opened: "Opened a replacement offer",
-  chore_replacement_escalated: "Escalated a replacement", chore_swap_requested: "Requested a swap",
-  chore_swap_accepted: "Accepted a swap", chore_swap_declined: "Declined a swap",
-  chore_swap_withdrawn: "Withdrew a swap", chore_swap_closed: "Closed a swap",
-  chore_progress_updated: "Updated chore progress", chore_submitted: "Submitted a chore for review",
-  chore_reviewed: "Voted on a completion review", grocery_added: "Added a grocery item", grocery_removed: "Removed a grocery item",
-  grocery_updated: "Updated a grocery item", grocery_chore_requested: "Requested a shopper", grocery_purchased: "Recorded a shopping trip",
-  expense_created: "Recorded an expense", expense_updated: "Edited an expense",
-  expense_category_updated: "Updated expense category suggestions",
-  settlement_requested: "Requested a payment", settlement_cancelled: "Cancelled a payment request", settled: "Recorded a payment",
-};
 const expenseEvents = new Set(["expense_created", "expense_updated"]);
 const settlementEvents = new Set(["settlement_requested", "settlement_cancelled", "settled"]);
 
@@ -65,10 +50,10 @@ export default async function Activity({ searchParams }: { searchParams: Promise
 
   return (
     <>
-      <h1 className="mb-5 text-4xl font-bold tracking-tight">Activity</h1>
-      <nav aria-label="Activity scope" className="mb-5 flex gap-4 text-sm">
-        <Link className="text-link" aria-current={!mine ? "page" : undefined} href="/dashboard/activity">Household</Link>
-        <Link className="text-link" aria-current={mine ? "page" : undefined} href="/dashboard/activity?scope=mine">Your activity</Link>
+      <PageHead title="Activity" />
+      <nav aria-label="Activity scope" className="seg mb-4">
+        <Link aria-current={!mine ? "page" : undefined} href="/dashboard/activity">Household</Link>
+        <Link aria-current={mine ? "page" : undefined} href="/dashboard/activity?scope=mine">Yours</Link>
       </nav>
       {metrics && <section className="panel mb-4">
         <h2 className="section-title mb-3">Household progress</h2>
@@ -82,10 +67,10 @@ export default async function Activity({ searchParams }: { searchParams: Promise
           { label: "Roommates with verified work", value: metrics.participating },
         ]} />
       </section>}
-      <section className="panel">
-        <h2 className="section-title mb-3">History</h2>
-        {!events.data.length && <p className="muted text-sm">No activity on this page.</p>}
-        <ul className="divide-y divide-[var(--line)]">
+      <section>
+        <div className="section-head"><h2 className="section-title">History</h2></div>
+        <ul className="panel panel-flush rows">
+          {!events.data.length && <li className="empty">No activity on this page.</li>}
           {events.data.slice(0, pageSize).map((event) => {
             const actor = event.actor_id ? members.find(({ id }) => id === event.actor_id)?.name ?? "Former roommate" : "RoomMate";
             const link = activityLink(event.event_type, event.record_id);
@@ -93,18 +78,18 @@ export default async function Activity({ searchParams }: { searchParams: Promise
             const detail = event.event_type === "chore_assigned" && event.details?.assignee
               ? members.find(({ id }) => id === event.details.assignee)?.name : null;
             return (
-              <li key={event.id} className="flex flex-wrap items-start justify-between gap-2 py-3">
+              <li key={event.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-0.5">
                 <div>
                   {link ? <Link className="text-link text-sm" href={link}>{label}</Link> : <p className="text-sm font-semibold">{label}</p>}
-                  <p className="muted text-sm">{actor}{detail && ` · Assigned to ${detail}`}</p>
+                  <p className="row-meta">{actor}{detail && ` · Assigned to ${detail}`}</p>
                 </div>
-                <time className="muted text-sm" dateTime={event.created_at}>{format.format(new Date(event.created_at))}</time>
+                <time className="row-meta" dateTime={event.created_at}>{format.format(new Date(event.created_at))}</time>
               </li>
             );
           })}
         </ul>
         {(page > 1 || events.data.length > pageSize) && (
-          <nav aria-label="Activity pages" className="mt-4 flex items-center gap-4 text-sm">
+          <nav aria-label="Activity pages" className="mt-4 flex items-center gap-4 text-sm font-semibold">
             {page > 1 && <Link className="text-link" href={href(page - 1)}>Previous</Link>}
             <span>Page {page}</span>
             {events.data.length > pageSize && <Link className="text-link" href={href(page + 1)}>Next</Link>}

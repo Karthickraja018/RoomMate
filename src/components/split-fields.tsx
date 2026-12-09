@@ -21,14 +21,14 @@ export function SplitFields({ members, initialMethod = "equal", initialShares }:
           {Object.entries(splitMethods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </label>
-      <fieldset className="rounded-lg border border-[var(--line)] px-3 pb-3">
-        <legend className="px-1 text-sm font-semibold">Roommates sharing this cost</legend>
+      <fieldset className="fieldset">
+        <legend>Who shares this cost</legend>
         {members.map((member) => {
           const included = participants.has(member.id);
           const initialBasis = initialShares?.[member.id];
           return (
-            <div key={member.id} className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm">
-              <label className="flex items-center gap-2">
+            <div key={member.id} className="flex flex-wrap items-center justify-between gap-2">
+              <label className="check">
                 <input type="checkbox" name="beneficiary" value={member.id} checked={included} onChange={(e) => {
                   const next = new Set(participants);
                   if (e.target.checked) next.add(member.id);
@@ -38,8 +38,8 @@ export function SplitFields({ members, initialMethod = "equal", initialShares }:
                 {member.name}
               </label>
               {weighted && included && (
-                <label className="field w-28" key={method}>{basisLabel} <span className="sr-only">for {member.name}</span>
-                  <input type="number" name={`basis-${member.id}`} min={method === "consumption" ? "0.001" : "0"}
+                <label className="field w-32" key={method}>{basisLabel} <span className="sr-only">for {member.name}</span>
+                  <input type="number" inputMode="decimal" name={`basis-${member.id}`} min={method === "consumption" ? "0.001" : "0"}
                     step={method === "consumption" ? "0.001" : "0.01"} required
                     defaultValue={method === initialMethod && initialBasis !== undefined ? amountInput(initialBasis, method === "consumption" ? 3 : 2) : undefined} />
                 </label>

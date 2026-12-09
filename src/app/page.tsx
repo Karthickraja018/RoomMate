@@ -1,61 +1,67 @@
-import { ArrowRight, CalendarDays, Check, ListChecks, ShoppingBasket, Wallet } from "lucide-react";
+import { Check, ListChecks, ShoppingBasket, Wallet } from "lucide-react";
 import Link from "next/link";
+import { Avatar } from "@/components/avatar";
 import { Brand } from "@/components/brand";
+import { Tally } from "@/components/tally";
 
 const chores = [
-  { name: "Cook dinner", owner: "Meera", points: 5, complete: false },
-  { name: "Wash the vessels", owner: "Arun", points: 3, complete: false },
-  { name: "Take out the bins", owner: "Kavi", points: 1, complete: true },
+  { name: "Cook dinner", owner: "Meera", points: 5, done: false, late: false },
+  { name: "Wash the vessels", owner: "Arun", points: 3, done: false, late: true },
+  { name: "Take out the bins", owner: "Kavi", points: 1, done: true, late: false },
 ];
 
 export default function Home() {
   return (
-    <div className="landing min-h-screen">
-      <header className="wrap flex flex-wrap items-center justify-between gap-4 py-5">
+    <div className="landing min-h-dvh">
+      <header className="wrap flex items-center justify-between gap-4 py-4">
         <Brand />
-        <Link href="/login" className="button button-secondary">Sign in</Link>
+        <Link href="/login" className="button button-secondary button-small">Sign in</Link>
       </header>
-      <main className="wrap">
-        <section className="grid items-center gap-9 py-12 md:grid-cols-[1fr_1fr] md:gap-12 md:py-22">
+      <main className="wrap pb-16">
+        <section className="grid items-center gap-10 pt-6 pb-12 md:grid-cols-[1.05fr_1fr] md:gap-14 md:pt-16 md:pb-20">
           <div>
-            <h1 className="max-w-xl text-5xl leading-[.99] font-extrabold tracking-[-.065em] sm:text-6xl lg:text-7xl">
-              Make shared living a little <span className="text-[var(--accent)]">easier.</span>
+            <h1 className="max-w-xl text-[2.6rem] leading-[1.02] font-extrabold tracking-[-.04em] sm:text-6xl" style={{ fontFamily: "var(--font-display)" }}>
+              Who’s on dishes tonight?
             </h1>
-            <p className="muted mt-6 max-w-md text-lg leading-relaxed">
-              Give your flatmates one place for chores, grocery runs, and the bills you split.
+            <p className="mt-5 max-w-md text-lg leading-relaxed text-[var(--muted)]">
+              RoomMate keeps your flat’s chores, grocery list, and shared bills in one place everyone can open on their phone.
             </p>
-            <Link href="/register" className="button mt-8">Get started <ArrowRight size={17} aria-hidden="true" /></Link>
+            <div className="mt-7 grid max-w-sm grid-cols-2 gap-3">
+              <Link href="/register" className="button">Get started</Link>
+              <Link href="/login" className="button button-secondary">Sign in</Link>
+            </div>
           </div>
-          <div className="preview rounded-[1.65rem] border border-[#e0d3fa] p-4 sm:p-8">
-            <figure className="rounded-2xl border border-[#e6ddf8] bg-white p-5 shadow-[0_18px_48px_#492b8a1f] sm:p-6">
-              <figcaption className="muted flex items-center gap-2 text-sm"><CalendarDays size={16} aria-hidden="true" /> Example household</figcaption>
-              <p className="mt-2 text-2xl font-bold tracking-tight">Today at Maple House</p>
-              <ul className="mt-4 divide-y divide-[var(--line)]">
+          <div className="relative sm:mb-12">
+            <figure className="board">
+              <figcaption className="board-bar"><span>Today at Maple House</span><span className="chip">Wed 9 Dec</span></figcaption>
+              <ul className="rows">
                 {chores.map((chore) => (
-                  <li key={chore.name} className="flex items-center justify-between gap-3 py-3">
-                    <span className="flex items-center gap-3">
-                      <span className={chore.complete ? "grid size-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-800" : "size-7 shrink-0 rounded-full border border-[#ddd3ef]"}>
-                        {chore.complete && <Check size={15} aria-label="Completed" />}
-                      </span>
-                      <span><span className="block text-sm font-semibold">{chore.name}</span><span className="muted text-xs">{chore.owner}</span></span>
+                  <li key={chore.name} className="row-main">
+                    <span className={chore.done ? "grid size-8 shrink-0 place-items-center rounded-full bg-[var(--leaf)] text-white" : "size-8 shrink-0 rounded-full border-2 border-[var(--line-strong)]"}>
+                      {chore.done && <Check size={17} aria-label="Done" />}
                     </span>
-                    <span className="shrink-0 rounded-full bg-[var(--soft)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-dark)]">{chore.points} pt{chore.points === 1 ? "" : "s"}</span>
+                    <span className="grow">
+                      <span className="row-title block" style={chore.done ? { textDecoration: "line-through", color: "var(--muted)" } : undefined}>{chore.name}</span>
+                      <span className="row-meta flex items-center gap-1.5"><Avatar name={chore.owner} size={18} />{chore.owner}{chore.late && <span className="chip chip-bad">Late</span>}</span>
+                    </span>
+                    <Tally count={chore.points} draw />
                   </li>
                 ))}
               </ul>
+              <div className="tone-bad flex items-center justify-between gap-3 px-4 py-3 text-sm font-semibold"><span>You owe Arun</span><span>₹ 480</span></div>
             </figure>
+            <p className="sticky-note absolute -bottom-3 left-6 hidden w-44 text-sm sm:block">Milk, eggs, dish soap. Urgent!</p>
           </div>
         </section>
-        <section aria-label="Household tools" className="grid gap-4 pb-10 sm:grid-cols-3">
+        <section aria-label="What RoomMate does" className="grid gap-6 border-t border-[var(--line-strong)] pt-8 sm:grid-cols-3">
           {[
-            { Icon: ListChecks, title: "Chores", description: "See who’s on duty and what still needs a hand." },
-            { Icon: ShoppingBasket, title: "Groceries", description: "Keep one list for the next shopping run." },
-            { Icon: Wallet, title: "Expenses", description: "Split the household bills and track repayments." },
+            { Icon: ListChecks, title: "Chores", description: "See who’s on duty, swap when plans change, and earn points for work that’s checked off." },
+            { Icon: ShoppingBasket, title: "Groceries", description: "One shared list. Whoever goes shopping records what they bought." },
+            { Icon: Wallet, title: "Expenses", description: "Split rent and bills any way you like, and see exactly who owes whom." },
           ].map(({ Icon, title, description }) => (
-            <div className="panel" key={title}>
-              <Icon className="mb-3 text-[var(--accent)]" size={22} aria-hidden="true" />
-              <h2 className="font-bold">{title}</h2>
-              <p className="muted mt-1 text-sm">{description}</p>
+            <div key={title} className="flex gap-3">
+              <Icon className="mt-1 shrink-0" size={22} aria-hidden="true" />
+              <div><h2 className="font-bold" style={{ fontFamily: "var(--font-display)" }}>{title}</h2><p className="muted mt-1 text-[.95rem]">{description}</p></div>
             </div>
           ))}
         </section>

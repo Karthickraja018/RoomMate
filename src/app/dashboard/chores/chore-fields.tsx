@@ -26,8 +26,8 @@ export function ChoreFields({ today, recurring, template }: { today: string; rec
   return (
     <>
       <label className="field">Chore name<input name="name" defaultValue={template?.name} required minLength={2} maxLength={100} /></label>
-      <label className="field">Description <textarea name="description" defaultValue={template?.description} maxLength={1000} rows={2} /></label>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <label className="field">Description (optional) <textarea name="description" defaultValue={template?.description} maxLength={1000} rows={2} /></label>
+      <div className="form-grid">
         <label className="field">Category
           <input name="category" list={listId} defaultValue={template?.category} required minLength={2} maxLength={50} />
           <datalist id={listId}>{categories.map((category) => <option value={category} key={category} />)}</datalist>
@@ -62,8 +62,8 @@ export function ChoreFields({ today, recurring, template }: { today: string; rec
           </label>
         )}
       </div>
-      <label className="flex items-center gap-2 text-sm"><input name="evidence" type="checkbox" defaultChecked={template?.evidence_required} /> Require a completion photo</label>
-      {recurring && <label className="flex items-center gap-2 text-sm"><input name="active" type="checkbox" defaultChecked={template?.active ?? true} /> Generate chores from this schedule</label>}
+      <label className="check"><input name="evidence" type="checkbox" defaultChecked={template?.evidence_required} /> Require a completion photo</label>
+      {recurring && <label className="check"><input name="active" type="checkbox" defaultChecked={template?.active ?? true} /> Generate chores from this schedule</label>}
     </>
   );
 }

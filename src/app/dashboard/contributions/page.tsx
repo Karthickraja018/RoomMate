@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Avatar } from "@/components/avatar";
+import { PageHead } from "@/components/page-head";
 import { StatGrid } from "@/components/stat-grid";
+import { Tally } from "@/components/tally";
 import { requireIdentity } from "@/lib/auth";
 import type { HouseholdReport } from "@/lib/contributions";
 import { getMembership } from "@/lib/households";
@@ -36,35 +39,38 @@ export default async function Contributions({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <h1 className="mb-5 text-4xl font-bold tracking-tight">Contributions</h1>
-      <nav aria-label="Contribution periods" className="mb-5 flex flex-wrap gap-4 text-sm">
+      <PageHead title="Contributions" sub="Points come from chores your roommates have approved." />
+      <nav aria-label="Contribution periods" className="seg mb-4">
         {Object.entries(periods).map(([value, label]) => (
-          <Link className={period === value ? "font-bold" : "text-link"} aria-current={period === value ? "page" : undefined}
-            key={value} href={`/dashboard/contributions?period=${value}`}>{label}</Link>
+          <Link aria-current={period === value ? "page" : undefined} key={value} href={`/dashboard/contributions?period=${value}`}>{label}</Link>
         ))}
       </nav>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <div className="grid gap-4">
+      <div className="split split-even">
+        <div className="stack">
           <section className="panel">
             <h2 className="section-title mb-3">Household chores</h2>
             <StatGrid stats={[
               { label: "Chores", value: counts.tasks }, { label: "Approved", value: counts.done },
-              { label: "Pending", value: counts.pending }, { label: "Overdue", value: counts.overdue },
+              { label: "Pending", value: counts.pending }, { label: "Overdue", value: counts.overdue, tone: counts.overdue ? "bad" as const : undefined },
               { label: "Need a replacement", value: counts.needs_cover }, { label: "Workload gap (pts)", value: workloadGap },
             ]} />
           </section>
           <section className="panel">
-            <h2 className="section-title mb-3">Leaderboard · {periods[period]}</h2>
-            <ol className="divide-y divide-[var(--line)]">
+            <h2 className="section-title mb-1">Leaderboard</h2>
+            <p className="muted mb-2 text-sm">{periods[period]}</p>
+            <ol className="rows">
               {roommates.map((entry) => (
-                <li key={entry.id} className="grid gap-1 py-3">
-                  <div className="flex flex-wrap justify-between gap-2">
-                    <h3 className="font-semibold">{rankByMember.get(entry.id)}. {entry.name}{entry.id === userId ? " (you)" : ""}{!entry.active ? " · Inactive" : ""}</h3>
-                    <span className="text-sm font-semibold">{entry.points} points</span>
+                <li key={entry.id}>
+                  <div className="row-main">
+                    <Avatar name={entry.name} id={entry.id} size={38} />
+                    <div className="grow">
+                      <h3 className="row-title">{rankByMember.get(entry.id)}. {entry.name}{entry.id === userId ? " (you)" : ""}{!entry.active ? " · Inactive" : ""}</h3>
+                      <p className="row-meta">{entry.completed} approved · {entry.pending_points} pending pts · {entry.replacements} covers</p>
+                    </div>
+                    <div className="grid justify-items-end gap-0.5"><Tally count={entry.points} /><span className="text-xs font-bold">{entry.points} pts</span></div>
                   </div>
-                  <p className="muted text-sm">{entry.completed} approved · {entry.pending_points} pending points · {entry.replacements} replacements accepted</p>
-                  {entry.badges.length > 0 && <ul className="mt-1 flex flex-wrap gap-1">{entry.badges.map((badge) => (
-                    <li key={badge} className="rounded-full bg-[var(--soft)] px-2.5 py-1 text-xs font-medium">{badge}</li>
+                  {entry.badges.length > 0 && <ul className="mt-2 ml-[3.1rem] flex flex-wrap gap-1">{entry.badges.map((badge) => (
+                    <li key={badge} className="chip chip-warn">{badge}</li>
                   ))}</ul>}
                 </li>
               ))}
@@ -73,7 +79,7 @@ export default async function Contributions({ searchParams }: { searchParams: Pr
           <section className="panel">
             <h2 className="section-title mb-3">Verified work by category</h2>
             {householdCategories.size === 0 && <p className="muted text-sm">No verified work in this period.</p>}
-            <dl className="divide-y divide-[var(--line)]">{Array.from(householdCategories.entries()).sort((a, b) => b[1] - a[1]).map(([category, points]) => (
+            <dl className="rows">{Array.from(householdCategories.entries()).sort((a, b) => b[1] - a[1]).map(([category, points]) => (
               <div className="flex justify-between gap-2 py-2 text-sm" key={category}><dt>{category}</dt><dd>{points} points</dd></div>
             ))}</dl>
           </section>
@@ -83,7 +89,7 @@ export default async function Contributions({ searchParams }: { searchParams: Pr
             <Trend title="Last six months" rows={monthly} />
           </section>
         </div>
-        <div className="grid gap-4">
+        <div className="stack">
           {self && (
             <section className="panel">
               <h2 className="section-title mb-3">Your contributions</h2>
@@ -104,7 +110,7 @@ export default async function Contributions({ searchParams }: { searchParams: Pr
           <section className="panel">
             <h2 className="section-title mb-3">Your recent chores</h2>
             {!history.data.length && <p className="muted text-sm">Your assigned chores will appear here.</p>}
-            <ul className="divide-y divide-[var(--line)]">{history.data.map((task) => (
+            <ul className="rows">{history.data.map((task) => (
               <li className="py-2 text-sm" key={task.id}>
                 <Link className="text-link" href={`/dashboard/chores/${task.id}`}>{task.name}</Link>
                 <p className="muted">{task.scheduled_on} · {task.status.replaceAll("_", " ")} · {task.effort_points} points</p>
@@ -125,8 +131,8 @@ function Trend({ title, rows }: { title: string; rows: HouseholdReport["timeline
       <ul className="grid gap-2">{rows.map((row) => (
         <li className="grid grid-cols-[6rem_1fr_3rem] items-center gap-2 text-xs" key={row.starts_on}>
           <span>{row.starts_on}</span>
-          <span className="h-2 overflow-hidden rounded-full bg-[var(--soft)]" aria-hidden="true">
-            <span className="block h-full rounded-full bg-[var(--accent)]" style={{ width: `${row.points / ceiling * 100}%` }} />
+          <span className="h-2.5 overflow-hidden rounded-full bg-[var(--soft)]" aria-hidden="true">
+            <span className="block h-full rounded-full bg-[var(--marigold)]" style={{ width: `${row.points / ceiling * 100}%` }} />
           </span>
           <span className="text-right">{row.points} pts</span>
         </li>

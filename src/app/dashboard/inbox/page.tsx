@@ -2,6 +2,7 @@ import Link from "next/link";
 import { BellRing, Sparkles } from "lucide-react";
 import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
+import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { getMembership } from "@/lib/households";
 import { defaultNoticePreferences, type NoticePreferences } from "@/lib/notification-preferences";
@@ -73,60 +74,61 @@ export default async function InboxPage() {
     timeZone: household.data.time_zone, dateStyle: "medium", timeStyle: "short",
   });
   const notifications = inbox.data;
+  const unread = notifications.filter((note) => !note.read_at).length;
   return (
     <>
-      <h1 className="mb-6 text-4xl font-bold tracking-tight">Inbox</h1>
-      <div className="grid items-start gap-4 lg:grid-cols-[1.4fr_1fr]">
-      <section className="panel">
-        {notifications.length === 0 && <p className="muted">Updates about chores, groceries, and payments will appear here.</p>}
-        {notifications.some((note) => !note.read_at) && (
-          <ActionForm action={readInbox.bind(null, id)} label="Mark all as read" secondary>{null}</ActionForm>
-        )}
-        <ul className="divide-y divide-[var(--line)]">
-          {notifications.map((note) => {
-            const task = Array.isArray(note.tasks) ? note.tasks[0] : note.tasks;
-            const link = linkedRecord(note.event_type, note.record_id, note.task_id);
-            return (
-              <li className="flex flex-wrap items-start justify-between gap-3 py-4" key={note.id}>
-                <div>
-                  <h2 className={note.read_at ? "font-medium" : "font-bold"}>{titles[note.event_type] ?? "Chore update"}</h2>
-                  {prefs.tone !== "plain" && (
-                    <p lang="ta" className={prefs.tone === "bold" ? "my-1 inline-flex items-center gap-2 rounded-lg bg-[var(--soft)] px-2 py-1 text-sm font-bold text-[var(--accent-dark)]" : "my-1 text-sm text-[var(--accent-dark)]"}>
-                      {prefs.tone === "bold" && <Sparkles aria-hidden="true" size={15} />}
-                      {tamil[note.event_type] ?? "நம்ம வீட்டுச் செய்தி!"}
-                    </p>
-                  )}
-                  {link && (
-                    <Link className="text-link mt-1 block text-sm" href={link.href}>
-                      {link.label === "View chore" && task ? task.name : link.label}
-                    </Link>
-                  )}
-                  <p className="muted mt-1 text-sm">{format.format(new Date(note.created_at))}</p>
-                </div>
-                {!note.read_at && <span className="rounded-full bg-[var(--soft)] px-2.5 py-1 text-xs font-semibold">Unread</span>}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-      <section className="panel">
-        <BellRing className="mb-2 text-[var(--accent)]" size={21} aria-hidden="true" />
-        <h2 className="section-title mb-3">Notification preferences</h2>
-        <ActionForm action={saveNoticePreferences.bind(null, id)} label="Save preferences" secondary>
-          <label className="field">Tone
-            <select name="tone" defaultValue={prefs.tone}>
-              <option value="plain">Plain</option><option value="playful">Playful Tamil</option><option value="bold">Bold Tamil</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="sound" defaultChecked={prefs.sound} /> Play optional notification sounds</label>
-          <p className="muted text-sm">Quiet hours mute sounds in {household.data.time_zone}.</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="field">Quiet hours start<input name="start" type="time" defaultValue={prefs.quiet_start?.slice(0, 5)} /></label>
-            <label className="field">Quiet hours end<input name="end" type="time" defaultValue={prefs.quiet_end?.slice(0, 5)} /></label>
+      <PageHead title="Inbox" sub={unread ? `${unread} unread` : "You’re all caught up"} />
+      <div className="split">
+        <div className="stack">
+          {unread > 0 && <ActionForm action={readInbox.bind(null, id)} label="Mark all as read" secondary small>{null}</ActionForm>}
+          <ul className="panel panel-flush rows">
+            {notifications.length === 0 && <li className="empty">Updates about chores, groceries, and payments will appear here.</li>}
+            {notifications.map((note) => {
+              const task = Array.isArray(note.tasks) ? note.tasks[0] : note.tasks;
+              const link = linkedRecord(note.event_type, note.record_id, note.task_id);
+              const label = link ? (link.label === "View chore" && task ? task.name : link.label) : null;
+              return (
+                <li key={note.id} className={note.read_at ? "" : "bg-[var(--marigold-tint)]/60"}>
+                  <div className="row-main items-start">
+                    <span aria-hidden="true" className="mt-2 size-2.5 shrink-0 rounded-full" style={{ background: note.read_at ? "transparent" : "var(--chilli)" }} />
+                    <div className="grow">
+                      <h2 className={`text-base leading-snug ${note.read_at ? "font-medium" : "font-bold"}`} style={{ fontFamily: "var(--font-body), 'Nirmala UI', system-ui, sans-serif" }}>
+                        {note.read_at ? "" : <span className="sr-only">Unread: </span>}{titles[note.event_type] ?? "Chore update"}
+                      </h2>
+                      {prefs.tone !== "plain" && (
+                        <p lang="ta" className={prefs.tone === "bold" ? "chip chip-warn my-1" : "my-0.5 text-sm"} style={prefs.tone === "bold" ? { whiteSpace: "normal" } : { color: "var(--leaf)" }}>
+                          {prefs.tone === "bold" && <Sparkles aria-hidden="true" size={14} />}
+                          {tamil[note.event_type] ?? "நம்ம வீட்டுச் செய்தி!"}
+                        </p>
+                      )}
+                      <p className="row-meta">{format.format(new Date(note.created_at))}</p>
+                      {link && label && <Link className="text-link mt-1 inline-block text-sm" href={link.href}>{label}</Link>}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+        <details className="disclosure panel">
+          <summary className="flex min-h-10 items-center gap-2 font-bold"><BellRing size={20} aria-hidden="true" />Notification settings</summary>
+          <div className="disclosure-body">
+            <ActionForm action={saveNoticePreferences.bind(null, id)} label="Save settings">
+              <label className="field">Tone
+                <select name="tone" defaultValue={prefs.tone}>
+                  <option value="plain">Plain</option><option value="playful">Playful Tamil</option><option value="bold">Bold Tamil</option>
+                </select>
+              </label>
+              <label className="check"><input type="checkbox" name="sound" defaultChecked={prefs.sound} /> Play notification sounds</label>
+              <p className="muted text-sm">Quiet hours mute sounds in {household.data.time_zone}.</p>
+              <div className="form-grid">
+                <label className="field">Quiet from<input name="start" type="time" defaultValue={prefs.quiet_start?.slice(0, 5)} /></label>
+                <label className="field">Quiet until<input name="end" type="time" defaultValue={prefs.quiet_end?.slice(0, 5)} /></label>
+              </div>
+              <label className="field">Minutes between sounds<input name="minutes" type="number" inputMode="numeric" min={0} max={120} required defaultValue={prefs.cooldown_minutes} /></label>
+            </ActionForm>
           </div>
-          <label className="field">Minutes between sounds<input name="minutes" type="number" min={0} max={120} required defaultValue={prefs.cooldown_minutes} /></label>
-        </ActionForm>
-      </section>
+        </details>
       </div>
     </>
   );

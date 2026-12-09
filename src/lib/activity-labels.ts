@@ -1,0 +1,17 @@
+export const activityLabels: Record<string, string> = {
+  household_created: "Created the household", invitation_created: "Created an invitation", member_joined: "Joined the household",
+  member_updated: "Updated household membership", settings_updated: "Updated household settings",
+  template_created: "Created a recurring chore", template_updated: "Updated a recurring chore",
+  task_created: "Created a chore", task_generated: "Generated a recurring chore", task_cancelled: "Cancelled a chore",
+  availability_saved: "Set availability", availability_ended: "Became available", availability_cancelled: "Cancelled an availability window",
+  chore_assigned: "Assigned a chore", chore_replacement_opened: "Opened a replacement offer",
+  chore_replacement_escalated: "Escalated a replacement", chore_swap_requested: "Requested a swap",
+  chore_swap_accepted: "Accepted a swap", chore_swap_declined: "Declined a swap",
+  chore_swap_withdrawn: "Withdrew a swap", chore_swap_closed: "Closed a swap",
+  chore_progress_updated: "Updated chore progress", chore_submitted: "Submitted a chore for review",
+  chore_reviewed: "Voted on a completion review", grocery_added: "Added a grocery item", grocery_removed: "Removed a grocery item",
+  grocery_updated: "Updated a grocery item", grocery_chore_requested: "Requested a shopper", grocery_purchased: "Recorded a shopping trip",
+  expense_created: "Recorded an expense", expense_updated: "Edited an expense",
+  expense_category_updated: "Updated expense category suggestions",
+  settlement_requested: "Requested a payment", settlement_cancelled: "Cancelled a payment request", settled: "Recorded a payment",
+};

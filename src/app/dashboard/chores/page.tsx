@@ -1,10 +1,16 @@
-import { CalendarDays, ListChecks } from "lucide-react";
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { ActionForm } from "@/components/action-form";
+import { Avatar } from "@/components/avatar";
+import { PageHead } from "@/components/page-head";
+import { StatusChip } from "@/components/status-chip";
+import { Tally } from "@/components/tally";
 import { requireIdentity } from "@/lib/auth";
 import type { RoommateAvailability } from "@/lib/availability";
+import { choreStatuses as statuses, finishedStatuses } from "@/lib/chore-status";
+import { zoneFormats } from "@/lib/format";
 import { getMembership } from "@/lib/households";
 import { cancelChore, createChore, saveTemplate } from "./actions";
 import { AssignmentControls, type AssignmentEvent, type ReplacementOffer } from "./assignment-controls";
@@ -12,13 +18,7 @@ import { ChoreFields } from "./chore-fields";
 
 export const metadata = { title: "Chores" };
 
-const statuses = {
-  scheduled: "Scheduled", available: "Available for acceptance", assigned: "Assigned", accepted: "Accepted",
-  in_progress: "In progress", submitted: "Submitted for verification", approved: "Approved", rejected: "Rejected",
-  overdue: "Overdue", reassigned: "Reassigned", escalated: "Escalated", cancelled: "Cancelled",
-};
-
-export default async function Chores({ searchParams }: { searchParams: Promise<{ status?: string; date?: string }> }) {
+export default async function Chores({ searchParams }: { searchParams: Promise<{ status?: string; date?: string; scope?: string; add?: string }> }) {
   const { client, userId } = await requireIdentity();
   const membership = await getMembership();
   if (!membership) redirect("/dashboard");
@@ -27,21 +27,30 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
   const filters = await searchParams;
   const status = filters.status && Object.hasOwn(statuses, filters.status) ? filters.status : undefined;
   const date = z.iso.date().safeParse(filters.date).data;
+  const scope = date ? "day" : filters.scope === "mine" || filters.scope === "all" ? filters.scope : "today";
+  const household = await client.from("households").select("time_zone").eq("id", id).single();
+  if (household.error) throw new Error("Could not load chores.");
+  const zone = household.data.time_zone;
+  const fmt = zoneFormats(zone);
   let taskQuery = client.from("tasks")
     .select("id, name, description, category, priority, effort_points, scheduled_on, due_at, status, assigned_to")
     .eq("household_id", id);
   const now = new Date();
   if (status === "overdue") taskQuery = taskQuery.lt("due_at", now.toISOString()).not("status", "in", "(submitted,approved,cancelled)");
   else if (status) taskQuery = taskQuery.eq("status", status);
-  if (date) taskQuery = taskQuery.eq("scheduled_on", date);
-  const [household, tasks, templates, roommates] = await Promise.all([
-    client.from("households").select("time_zone").eq("id", id).single(),
-    taskQuery.order("scheduled_on", { ascending: false }).order("due_at").limit(50),
+  if (scope === "day") taskQuery = taskQuery.eq("scheduled_on", date!);
+  if (scope === "today") taskQuery = taskQuery.eq("scheduled_on", fmt.today);
+  if (scope === "mine") taskQuery = taskQuery.eq("assigned_to", userId).not("status", "in", "(approved,cancelled)");
+  const ordered = scope === "today" || scope === "mine"
+    ? taskQuery.order("due_at")
+    : taskQuery.order("scheduled_on", { ascending: false }).order("due_at");
+  const [tasks, templates, roommates] = await Promise.all([
+    ordered.limit(50),
     client.from("task_templates").select("id, name, description, category, priority, effort_points, evidence_required, recurrence, weekday, due_time, starts_on, active")
       .eq("household_id", id).order("name"),
     client.rpc("household_availability", { target_household: id }),
   ]);
-  if (household.error || tasks.error || templates.error || roommates.error) throw new Error("Could not load chores.");
+  if (tasks.error || templates.error || roommates.error) throw new Error("Could not load chores.");
   const needingCover = tasks.data.filter((task) => task.status === "available" || task.status === "escalated");
   const offers = new Map<string, ReplacementOffer>();
   const history = new Map<string, AssignmentEvent[]>();
@@ -61,92 +70,116 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
     history.set(entry.task_id, events);
   }
   const roster = roommates.data as RoommateAvailability[];
-  const zone = household.data.time_zone;
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: zone, dateStyle: "short" }).format(new Date());
-  const deadline = new Intl.DateTimeFormat("en-IN", { timeZone: zone, dateStyle: "medium", timeStyle: "short" });
+  const deadline = fmt.long;
+  const today = fmt.today;
+  const tabs = [
+    { key: "today", label: "Today", href: "/dashboard/chores" },
+    { key: "mine", label: "Mine", href: "/dashboard/chores?scope=mine" },
+    { key: "all", label: "All", href: "/dashboard/chores?scope=all" },
+  ];
+  const empty = scope === "today" ? "No chores today. Add one, or look at All to see what’s coming."
+    : scope === "mine" ? "Nothing open on your plate." : "No chores match this view.";
 
   return (
     <>
-      <h1 className="text-4xl font-bold tracking-tight">Chores</h1>
-      <p className="muted mt-2 mb-6 text-sm">Deadlines use {zone}.</p>
-      <div className="grid items-start gap-4 lg:grid-cols-[1.2fr_1fr]">
-        <section className="panel">
-          <ListChecks className="mb-2 text-[var(--accent)]" size={21} aria-hidden="true" />
-          <h2 className="section-title mb-4">Household chores</h2>
-          <form method="get" className="mb-3 flex flex-wrap items-end gap-3">
-            <label className="field">Date<input name="date" type="date" defaultValue={date} /></label>
-            <label className="field">Status
-              <select name="status" defaultValue={status}>
-                <option value="">All statuses</option>
-                {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
-            <button className="button button-secondary">Filter</button>
-          </form>
-          {tasks.data.length === 0 && <p className="muted py-4 text-sm">No chores match this view.</p>}
-          <ul className="divide-y divide-[var(--line)]">
-            {tasks.data.map((task) => (
-              <li id={`chore-${task.id}`} className="scroll-mt-4 py-4" key={task.id}>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h3 className="font-bold"><Link className="hover:underline" href={`/dashboard/chores/${task.id}`}>{task.name}</Link></h3>
-                    <p className="muted text-sm">{task.category} · {task.effort_points} points · {task.priority} priority</p>
+      <PageHead title="Chores" sub={scope === "day" ? `Showing ${date}` : `Deadlines use ${zone}.`} />
+      <nav aria-label="Chore views" className="seg mb-4">
+        {tabs.map((tab) => <Link key={tab.key} href={tab.href} aria-current={scope === tab.key ? "page" : undefined}>{tab.label}</Link>)}
+      </nav>
+      <div className="split">
+        <div className="stack">
+          <details className="disclosure disclosure-quiet">
+            <summary className="gap-2">{status || date ? `Filtered${status ? ` · ${statuses[status as keyof typeof statuses]}` : ""}` : "Filter by status or date"}</summary>
+            <form method="get" className="form-grid disclosure-body">
+              <label className="field">Date<input name="date" type="date" defaultValue={date} /></label>
+              <label className="field">Status
+                <select name="status" defaultValue={status}>
+                  <option value="">All statuses</option>
+                  {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+              <div className="flex gap-2 sm:col-span-2">
+                <button className="button button-secondary button-small">Apply filter</button>
+                {(status || date) && <Link className="button button-secondary button-small" href="/dashboard/chores">Clear</Link>}
+              </div>
+            </form>
+          </details>
+          <ul className="panel panel-flush rows">
+            {tasks.data.length === 0 && <li className="empty">{empty}</li>}
+            {tasks.data.map((task) => {
+              const owner = roster.find((person) => person.member_id === task.assigned_to);
+              const late = Date.parse(task.due_at) < now.getTime() && !finishedStatuses.includes(task.status) && task.status !== "overdue";
+              const open = !finishedStatuses.includes(task.status);
+              return (
+                <li id={`chore-${task.id}`} className="scroll-mt-20" key={task.id}>
+                  <Link className="row-main -m-1 rounded-lg p-1 hover:bg-[#f6f8f5]" href={`/dashboard/chores/${task.id}`}>
+                    {owner ? <Avatar name={owner.display_name} id={owner.member_id} size={38} />
+                      : <span className="avatar" style={{ width: 38, height: 38, border: "1.5px dashed var(--line-strong)" }} aria-hidden="true"><Plus size={16} /></span>}
+                    <span className="grow">
+                      <span className="row-title block">{task.name}</span>
+                      <span className="row-meta block">
+                        {owner ? `${owner.display_name}${owner.member_id === userId ? " (you)" : ""}` : "Nobody yet"} · Due {fmt.when(task.due_at)}
+                      </span>
+                    </span>
+                    <span className="grid justify-items-end gap-1"><StatusChip status={task.status} late={late} /><Tally count={task.effort_points} /></span>
+                  </Link>
+                  <div className="mt-1 ml-[3.1rem]">
+                    <p className="row-meta">{task.category}{task.priority === "high" ? " · High priority" : task.priority === "low" ? " · Low priority" : ""}</p>
+                    {task.description && <p className="mt-1 text-sm">{task.description}</p>}
+                    <AssignmentControls
+                      householdId={id}
+                      choreId={task.id}
+                      assigneeId={task.assigned_to}
+                      roster={roster}
+                      viewerId={userId}
+                      administrator={admin && open}
+                      offer={offers.get(task.id)}
+                      history={history.get(task.id) ?? []}
+                      deadline={deadline}
+                      checkedAt={now.getTime()}
+                    />
+                    {admin && open && (
+                      <details className="disclosure disclosure-quiet">
+                        <summary>Cancel this chore</summary>
+                        <div className="disclosure-body"><ActionForm action={cancelChore.bind(null, id, task.id)} label="Confirm cancellation" danger small>{null}</ActionForm></div>
+                      </details>
+                    )}
                   </div>
-                  <span className="rounded-full bg-[var(--soft)] px-3 py-1 text-xs font-semibold text-[var(--accent-dark)]">
-                    {statuses[task.status as keyof typeof statuses]}
-                    {Date.parse(task.due_at) < now.getTime() && !["submitted", "approved", "cancelled", "overdue"].includes(task.status) && " · Overdue"}
-                  </span>
-                </div>
-                {task.description && <p className="mt-2 text-sm">{task.description}</p>}
-                <p className="muted mt-2 text-sm">Due {deadline.format(new Date(task.due_at))}</p>
-                <AssignmentControls
-                  householdId={id}
-                  choreId={task.id}
-                  assigneeId={task.assigned_to}
-                  roster={roster}
-                  viewerId={userId}
-                  administrator={admin && !["cancelled", "approved", "submitted"].includes(task.status)}
-                  offer={offers.get(task.id)}
-                  history={history.get(task.id) ?? []}
-                  deadline={deadline}
-                  checkedAt={now.getTime()}
-                />
-                {admin && !["cancelled", "approved", "submitted"].includes(task.status) && (
-                  <details className="mt-2 text-sm">
-                    <summary className="text-link cursor-pointer">Cancel this chore</summary>
-                    <div className="mt-2"><ActionForm action={cancelChore.bind(null, id, task.id)} label="Confirm cancellation" secondary>{null}</ActionForm></div>
-                  </details>
-                )}
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
-          {tasks.data.length === 50 && <p className="muted mt-2 text-sm">Showing the latest 50 results. Filter by date to see earlier chores.</p>}
-        </section>
-        <div className="grid gap-4">
+          {tasks.data.length === 50 && <p className="muted text-sm">Showing the latest 50 results. Filter by date to see earlier chores.</p>}
+        </div>
+        <div className="stack">
+          <details className="disclosure" open={filters.add === "1"}>
+            <summary className="disclosure-bar primary"><Plus size={20} aria-hidden="true" />Add a one-off chore</summary>
+            <div className="disclosure-body">
+              <div className="panel"><ActionForm action={createChore.bind(null, id)} label="Add chore"><ChoreFields today={today} /></ActionForm></div>
+            </div>
+          </details>
           <section className="panel">
-            <h2 className="section-title mb-4">Add a one-off chore</h2>
-            <ActionForm action={createChore.bind(null, id)} label="Add chore"><ChoreFields today={today} /></ActionForm>
-          </section>
-          <section className="panel">
-            <CalendarDays className="mb-2 text-[var(--accent)]" size={21} aria-hidden="true" />
-            <h2 className="section-title mb-3">Recurring chores</h2>
-            {templates.data.length === 0 && <p className="muted mb-3 text-sm">No recurring chores yet.</p>}
+            <h2 className="section-title mb-1">Recurring chores</h2>
+            <p className="muted mb-2 text-sm">Repeat on a schedule and are assigned for you.</p>
+            {templates.data.length === 0 && <p className="muted py-2 text-sm">No recurring chores yet.</p>}
             {templates.data.map((template) => (
-              <details key={template.id} className="border-t border-[var(--line)] py-3">
-                <summary className="cursor-pointer font-semibold">{template.name} <span className="muted text-sm font-normal">· {template.active ? template.recurrence : "paused"}</span></summary>
-                <div className="mt-3">
+              <details key={template.id} className="disclosure border-t border-[var(--line)] py-1">
+                <summary className="flex min-h-12 items-center gap-2 font-semibold">
+                  <span className="min-w-0 flex-1">{template.name}<span className="row-meta block font-normal">{template.active ? (template.recurrence === "daily" ? "Every day" : "Every week") : "Paused"} · due {template.due_time.slice(0, 5)}</span></span>
+                </summary>
+                <div className="disclosure-body pb-2">
                   {admin ? (
                     <ActionForm action={saveTemplate.bind(null, id, template.id)} label="Save schedule" secondary>
                       <ChoreFields today={today} recurring template={template} />
                     </ActionForm>
-                  ) : <p className="muted text-sm">{template.category} · {template.effort_points} points · due at {template.due_time.slice(0, 5)}</p>}
+                  ) : <p className="muted text-sm">{template.category} · {template.effort_points} points</p>}
                 </div>
               </details>
             ))}
             {admin && (
-              <details className="border-t border-[var(--line)] pt-3">
-                <summary className="text-link cursor-pointer">Add a recurring chore</summary>
-                <div className="mt-3">
+              <details className="disclosure border-t border-[var(--line)] pt-2">
+                <summary className="disclosure-bar"><Plus size={18} aria-hidden="true" />Add a recurring chore</summary>
+                <div className="disclosure-body">
                   <ActionForm action={saveTemplate.bind(null, id, null)} label="Add schedule">
                     <ChoreFields today={today} recurring />
                   </ActionForm>

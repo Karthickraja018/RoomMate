@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, type ReactNode } from "react";
+import { Check, Copy } from "lucide-react";
+import { useActionState, useState, type ReactNode } from "react";
 import type { ActionResult } from "@/lib/action-result";
 
 type Props = {
@@ -8,19 +9,40 @@ type Props = {
   children: ReactNode;
   label: string;
   secondary?: boolean;
+  danger?: boolean;
+  small?: boolean;
 };
 
-export function ActionForm({ action, children, label, secondary }: Props) {
+function CopyLink({ link }: { link: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="feedback feedback-ok grid gap-2" role="status">
+      <p className="font-semibold">Invitation link ready. Send it to your roommate.</p>
+      <input readOnly value={link} aria-label="Invitation link" onFocus={(event) => event.currentTarget.select()}
+        className="w-full rounded-lg border border-[var(--line-strong)] bg-white px-3 py-2 text-sm" />
+      <button type="button" className="button button-secondary button-small justify-self-start" onClick={async () => {
+        try { await navigator.clipboard.writeText(link); setCopied(true); } catch { setCopied(false); }
+      }}>
+        {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}{copied ? "Copied" : "Copy link"}
+      </button>
+    </div>
+  );
+}
+
+export function ActionForm({ action, children, label, secondary, danger, small }: Props) {
   const [state, submit, pending] = useActionState(action, {});
+  const tone = danger ? " button-danger" : secondary ? " button-secondary" : "";
 
   return (
     <form action={submit} className="grid items-start gap-3">
       {children}
       {state.error && <p role="alert" className="feedback feedback-error">{state.error}</p>}
-      {state.message && <p role="status" className="feedback">{state.message}</p>}
-      <button disabled={pending} className={secondary ? "button button-secondary justify-self-start" : "button justify-self-start"}>
-        {pending ? "Working…" : label}
-      </button>
+      {state.message && (/^https?:\/\//.test(state.message) ? <CopyLink link={state.message} /> : <p role="status" className="feedback feedback-ok">{state.message}</p>)}
+      <div className="form-actions">
+        <button disabled={pending} className={`button${tone}${small ? " button-small" : ""}`}>
+          {pending ? "Working…" : label}
+        </button>
+      </div>
     </form>
   );
 }

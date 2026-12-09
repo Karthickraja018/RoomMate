@@ -1,6 +1,7 @@
-import { CalendarClock, UsersRound } from "lucide-react";
 import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
+import { Avatar } from "@/components/avatar";
+import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { availabilityLabel, type RoommateAvailability } from "@/lib/availability";
 import { getMembership } from "@/lib/households";
@@ -28,57 +29,59 @@ export default async function AvailabilityPage() {
   const format = new Intl.DateTimeFormat("en-IN", { timeZone: zone, dateStyle: "medium", timeStyle: "short" });
   const now = new Date().getTime();
 
+  const states: Record<string, string> = { available: "chip-ok", busy: "chip-warn", out: "chip-info", unavailable: "chip-bad", leave: "chip-bad" };
   return (
     <>
-      <h1 className="text-4xl font-bold tracking-tight">Availability</h1>
-      <p className="muted mt-2 mb-6 text-sm">Set when you can take chores. Times use {zone}.</p>
-      <div className="grid items-start gap-4 lg:grid-cols-[1.2fr_1fr]">
-        <div className="grid gap-4">
+      <PageHead title="Availability" sub={`Tell roommates when you can’t take chores. Times use ${zone}.`} />
+      <div className="split">
+        <div className="stack">
           <section className="panel">
-            <CalendarClock className="mb-2 text-[var(--accent)]" size={21} aria-hidden="true" />
-            <h2 className="section-title">Your availability</h2>
-            <p className="muted mt-1 mb-4 text-sm">Current status: {availabilityLabel(self?.state ?? "available")}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="section-title">You are</h2>
+              <span className={`chip ${states[self?.state ?? "available"]}`}>{availabilityLabel(self?.state ?? "available")}</span>
+            </div>
             {self && self.state !== "available" && (
-              <div className="mb-5">
-                <ActionForm action={becomeAvailable.bind(null, id)} label="Make me available now" secondary>{null}</ActionForm>
-              </div>
+              <div className="mt-3"><ActionForm action={becomeAvailable.bind(null, id)} label="I’m available now">{null}</ActionForm></div>
             )}
-            <ActionForm action={saveAvailability.bind(null, id)} label="Save availability">
-              <label className="field">Status
-                <select name="state">
-                  <option value="busy">Busy</option>
-                  <option value="out">Going outside</option>
-                  <option value="unavailable">Unavailable</option>
-                  <option value="leave">On leave</option>
-                </select>
-              </label>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="field">Start time<input type="datetime-local" name="starts" /></label>
-                <label className="field">End time<input type="datetime-local" name="ends" /></label>
+            <details className="disclosure mt-3" open={!self || self.state === "available"}>
+              <summary className="disclosure-bar">Set a busy period</summary>
+              <div className="disclosure-body">
+                <ActionForm action={saveAvailability.bind(null, id)} label="Save availability">
+                  <label className="field">Status
+                    <select name="state">
+                      <option value="busy">Busy</option>
+                      <option value="out">Going outside</option>
+                      <option value="unavailable">Unavailable</option>
+                      <option value="leave">On leave</option>
+                    </select>
+                  </label>
+                  <div className="form-grid">
+                    <label className="field">From<input type="datetime-local" name="starts" /></label>
+                    <label className="field">Until<input type="datetime-local" name="ends" /></label>
+                  </div>
+                  <p className="muted text-sm">Leave “From” blank to start now. Leave “Until” blank to stay unavailable until you change it.</p>
+                  <label className="field">Reason (only you can see it)<textarea name="reason" rows={2} maxLength={300} /></label>
+                </ActionForm>
               </div>
-              <p className="muted text-sm">Leave the start blank to begin now. Leave the end blank to stay unavailable until you change it.</p>
-              <label className="field">Private reason<textarea name="reason" rows={2} maxLength={300} /></label>
-            </ActionForm>
+            </details>
           </section>
-          <section className="panel">
-            <h2 className="section-title mb-3">Your availability history</h2>
-            {periods.data.length === 0 && <p className="muted text-sm">Your availability changes will appear here.</p>}
-            <ul className="divide-y divide-[var(--line)]">
+          <section>
+            <div className="section-head"><h2 className="section-title">Your history</h2></div>
+            <ul className="panel panel-flush rows">
+              {periods.data.length === 0 && <li className="empty">Your availability changes will appear here.</li>}
               {periods.data.map((period) => {
                 const upcoming = !period.cancelled_at && Date.parse(period.starts_at) > now;
                 const end = period.ended_early_at ?? period.ends_at;
                 return (
-                  <li key={period.id} className="grid gap-1 py-3">
-                    <h3 className="font-semibold">
-                      {availabilityLabel(period.state)}
-                      {period.cancelled_at ? " · Cancelled" : upcoming ? " · Scheduled" : ""}
-                    </h3>
-                    <p className="muted text-sm">
-                      {format.format(new Date(period.starts_at))} · {end ? format.format(new Date(end)) : "No end time"}
-                    </p>
-                    {period.reason && <p className="text-sm break-words">{period.reason}</p>}
+                  <li key={period.id}>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-semibold">{availabilityLabel(period.state)}</h3>
+                      {(period.cancelled_at || upcoming) && <span className={`chip ${period.cancelled_at ? "" : "chip-info"}`}>{period.cancelled_at ? "Cancelled" : "Scheduled"}</span>}
+                    </div>
+                    <p className="row-meta">{format.format(new Date(period.starts_at))} to {end ? format.format(new Date(end)) : "no end time"}</p>
+                    {period.reason && <p className="mt-1 text-sm break-words">{period.reason}</p>}
                     {upcoming && (
-                      <ActionForm action={cancelAvailability.bind(null, id, period.id)} label="Cancel scheduled entry" secondary>{null}</ActionForm>
+                      <div className="mt-2"><ActionForm action={cancelAvailability.bind(null, id, period.id)} label="Cancel this entry" danger small>{null}</ActionForm></div>
                     )}
                   </li>
                 );
@@ -86,16 +89,14 @@ export default async function AvailabilityPage() {
             </ul>
           </section>
         </div>
-        <section className="panel">
-          <UsersRound className="mb-2 text-[var(--accent)]" size={21} aria-hidden="true" />
-          <h2 className="section-title">Roommates now</h2>
-          <ul className="mt-2 divide-y divide-[var(--line)]">
+        <section>
+          <div className="section-head"><h2 className="section-title">Roommates now</h2></div>
+          <ul className="panel panel-flush rows">
             {roster.map((roommate) => (
-              <li key={roommate.member_id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                <span className="font-semibold">{roommate.display_name}{roommate.member_id === userId ? " (you)" : ""}</span>
-                <span className="rounded-full bg-[var(--soft)] px-3 py-1 text-xs font-semibold text-[var(--accent-dark)]">
-                  {availabilityLabel(roommate.state)}
-                </span>
+              <li key={roommate.member_id} className="row-main">
+                <Avatar name={roommate.display_name} id={roommate.member_id} size={34} />
+                <span className="grow row-title">{roommate.display_name}{roommate.member_id === userId ? " (you)" : ""}</span>
+                <span className={`chip ${states[roommate.state]}`}>{availabilityLabel(roommate.state)}</span>
               </li>
             ))}
           </ul>

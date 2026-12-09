@@ -41,18 +41,16 @@ type Props = {
 };
 
 export function AssignmentControls({ householdId, choreId, assigneeId, roster, viewerId, administrator, offer, history, deadline, checkedAt }: Props) {
-  const assignee = roster.find((roommate) => roommate.member_id === assigneeId);
-  const viewer = roster.find((roommate) => roommate.member_id === viewerId);
+    const viewer = roster.find((roommate) => roommate.member_id === viewerId);
   const candidates = roster.filter((roommate) => roommate.member_id !== assigneeId);
   const previousAssignee = roster.find((roommate) => roommate.member_id === offer?.previous_assignee);
   const offerOpen = offer?.status === "open" && Date.parse(offer.expires_at) > checkedAt;
   const canClaim = offer && offerOpen && viewer?.state === "available" && viewerId !== offer.previous_assignee;
 
   return (
-    <div className="mt-2 grid gap-2 text-sm">
-      {assigneeId && <p className="font-medium">Assigned to {assignee?.display_name ?? "a former roommate"}{assigneeId === viewerId ? " (you)" : ""}</p>}
+    <div className="mt-2 grid gap-1 text-sm">
       {offer && (
-        <div className="rounded-lg bg-[var(--soft)] p-3">
+        <div className="tone-warn rounded-xl p-3">
           <p className="font-semibold">{offer.status === "escalated" ? "An administrator needs to assign this chore" : "Replacement requested"}</p>
           {previousAssignee && <p className="muted mt-1">Previously assigned to {previousAssignee.display_name}.</p>}
           {offer.status === "open" && (
@@ -60,16 +58,16 @@ export function AssignmentControls({ householdId, choreId, assigneeId, roster, v
           )}
           {canClaim && (
             <div className="mt-3">
-              <ActionForm action={claimReplacement.bind(null, householdId, offer.id)} label="Take this chore" secondary>{null}</ActionForm>
+              <ActionForm action={claimReplacement.bind(null, householdId, offer.id)} label="Take this chore">{null}</ActionForm>
             </div>
           )}
         </div>
       )}
       {administrator && (!assigneeId || candidates.length > 0) && (
-        <details>
-          <summary className="text-link cursor-pointer">{assigneeId ? "Change assignee" : "Assign chore"}</summary>
-          <div className="mt-2">
-            <ActionForm action={assignChore.bind(null, householdId, choreId)} label="Assign chore" secondary>
+        <details className="disclosure disclosure-quiet">
+          <summary>{assigneeId ? "Change assignee" : "Assign chore"}</summary>
+          <div className="disclosure-body">
+            <ActionForm action={assignChore.bind(null, householdId, choreId)} label="Assign chore" secondary small>
               <label className="field max-w-xs">Assignee
                 <select name="assignee" defaultValue="" required>
                   <option value="" disabled>Choose an assignee</option>
@@ -86,9 +84,9 @@ export function AssignmentControls({ householdId, choreId, assigneeId, roster, v
         </details>
       )}
       {history.length > 0 && (
-        <details>
-          <summary className="text-link cursor-pointer">Recent assignments</summary>
-          <ul className="mt-2 space-y-2">
+        <details className="disclosure disclosure-quiet">
+          <summary>Assignment history</summary>
+          <ul className="disclosure-body space-y-2">
             {history.map((event) => (
               <li key={event.id}>
                 <span className="font-medium">{roster.find((roommate) => roommate.member_id === event.assignee_id)?.display_name ?? "Former roommate"}</span>

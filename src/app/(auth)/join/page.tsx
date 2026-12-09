@@ -16,13 +16,13 @@ export default async function Join({ searchParams }: { searchParams: Promise<{ i
 
   return (
     <>
-      <h1 className="mb-4 text-3xl font-bold tracking-tight">Join a household</h1>
+      <h1 className="page-title mb-4">Join a household</h1>
       <ActionForm action={joinHousehold} label="Join household">
         {code
           ? <><input name="invite" type="hidden" value={code} /><p className="muted">Accept this invitation to join your roommates.</p></>
           : <label className="field">Invitation code<input name="invite" required maxLength={32} /></label>}
       </ActionForm>
-      <Link href="/dashboard" className="text-link mt-5 inline-block">Back to dashboard</Link>
+      <Link href="/dashboard" className="text-link mt-5 inline-block">Back to RoomMate</Link>
     </>
   );
 }

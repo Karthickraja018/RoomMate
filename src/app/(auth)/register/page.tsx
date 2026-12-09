@@ -13,7 +13,7 @@ export default async function Register({ searchParams }: { searchParams: Promise
 
   return (
     <>
-      <h1 className="mb-5 text-3xl font-bold tracking-tight">Create an account</h1>
+      <h1 className="page-title mb-5">Create an account</h1>
       {code && <p className="feedback mb-4">Confirm your email to open your household invitation.</p>}
       {!supabaseConfig() && <p role="status" className="feedback mb-4">The application needs a Supabase connection before you can register.</p>}
       <ActionForm action={register} label="Create account">
@@ -22,7 +22,7 @@ export default async function Register({ searchParams }: { searchParams: Promise
         <label className="field">Email<input name="email" type="email" autoComplete="email" required /></label>
         <label className="field">Password<input name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} required /></label>
       </ActionForm>
-      <p className="muted mt-5 text-sm">Already registered? <Link className="text-link" href={loginLink(code)}>Sign in</Link></p>
+      <p className="muted mt-5">Already registered? <Link className="text-link" href={loginLink(code)}>Sign in</Link></p>
     </>
   );
 }

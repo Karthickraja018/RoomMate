@@ -17,13 +17,13 @@ export function ExpenseFields({ formId, members, viewer, date, expense, shares, 
   return (
     <>
       <label className="field">Description<input name="description" minLength={2} maxLength={150} required defaultValue={expense?.description} /></label>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="form-grid">
         <label className="field">Category
           <input name="category" list={formId} minLength={2} maxLength={60} required defaultValue={expense?.category} />
           <datalist id={formId}>{categories.map((category) => <option key={category} value={category} />)}</datalist>
         </label>
         <label className="field">Total in ₹
-          <input name="amount" type="number" min="0.01" step="0.01" required readOnly={linkedTrip}
+          <input name="amount" type="number" inputMode="decimal" min="0.01" step="0.01" required readOnly={linkedTrip}
             defaultValue={expense ? amountInput(expense.total_paise) : undefined} />
         </label>
         <label className="field">Purchase date
