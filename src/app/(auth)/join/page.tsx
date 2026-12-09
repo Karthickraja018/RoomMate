@@ -12,7 +12,19 @@ export default async function Join({ searchParams }: { searchParams: Promise<{ i
   if (query.invite && !code) {
     return <><h1 className="section-title">Invalid invitation</h1><p className="muted mt-2">Ask your household administrator for a new invite.</p></>;
   }
-  if (!(await getIdentity())) redirect(loginLink(code));
+  if (!(await getIdentity())) {
+    if (!code) redirect(loginLink(code));
+    return (
+      <>
+        <h1 className="page-title mb-2">You’re invited to join a household</h1>
+        <p className="muted mb-5">Use the email address that received this invitation. New to RoomMate? Create an account first. You’ll confirm your email, then return here to join.</p>
+        <div className="form-actions">
+          <Link className="button" href={`/register?invite=${code}`}>Create an account</Link>
+          <Link className="button button-secondary" href={loginLink(code)}>I already have an account</Link>
+        </div>
+      </>
+    );
+  }
 
   return (
     <>

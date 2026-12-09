@@ -17,7 +17,7 @@ export default async function Login({ searchParams }: {
   return (
     <>
       <h1 className="page-title mb-5">Sign in</h1>
-      {code && <p className="feedback mb-4">Sign in to open your household invitation.</p>}
+      {code && <p className="feedback mb-4">Sign in with the email address that received your invitation. No account yet? Create one below.</p>}
       {query.error === "confirmation" && <p role="alert" className="feedback feedback-error mb-4">This confirmation link could not be used. Try signing in or requesting a new link.</p>}
       {!supabaseConfig() && <p role="status" className="feedback mb-4">The application needs a Supabase connection before accounts can sign in.</p>}
       <ActionForm action={signIn} label="Sign in">

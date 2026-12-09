@@ -16,8 +16,14 @@ export async function signIn(_: ActionResult, form: FormData): Promise<ActionRes
   if (!input.success) return { error: "Enter a valid email and password." };
   const client = await createClient();
   const { error } = await client.auth.signInWithPassword(input.data);
-  if (error) return { error: "Sign-in failed. Check your email and password and confirm your email if needed." };
-  redirect(afterAuth(inviteCode.safeParse(form.get("invite")).data));
+  const code = inviteCode.safeParse(form.get("invite")).data;
+  if (error) {
+    if (error.code === "email_not_confirmed") return { error: "Confirm your email first. Open the confirmation link we sent you, then sign in." };
+    return { error: code
+      ? "Sign-in failed. Check your email and password. If you’re new to RoomMate, create an account with the invited email address."
+      : "Sign-in failed. Check your email and password and confirm your email if needed." };
+  }
+  redirect(afterAuth(code));
 }
 
 export async function register(_: ActionResult, form: FormData): Promise<ActionResult> {
@@ -37,7 +43,11 @@ export async function register(_: ActionResult, form: FormData): Promise<ActionR
   });
   if (error) return { error: "Registration could not be completed. Check your details and try again." };
   if (data.session) redirect(afterAuth(code));
-  return { message: "Check your email for a confirmation link." };
+  // Supabase hides existing accounts by returning a user with no identities and sending no email.
+  if (data.user && data.user.identities?.length === 0) {
+    return { message: "If this email is new, a confirmation link is on its way. If you already have an account, sign in instead." };
+  }
+  return { message: "Check your email for a confirmation link, then open it to continue." };
 }
 
 export async function signOut() {

@@ -14,7 +14,7 @@ export default async function Register({ searchParams }: { searchParams: Promise
   return (
     <>
       <h1 className="page-title mb-5">Create an account</h1>
-      {code && <p className="feedback mb-4">Confirm your email to open your household invitation.</p>}
+      {code && <p className="feedback mb-4">Register with the email address that received your invitation. You’ll confirm it, then join your household.</p>}
       {!supabaseConfig() && <p role="status" className="feedback mb-4">The application needs a Supabase connection before you can register.</p>}
       <ActionForm action={register} label="Create account">
         {code && <input type="hidden" name="invite" value={code} />}

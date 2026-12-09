@@ -70,7 +70,7 @@ export async function createInvitation(householdId: string, _: ActionResult, for
     from: sender,
     to: [recipient.data],
     subject: "You’re invited to join a RoomMate household",
-    text: `You’ve been invited to join ${householdName} on RoomMate.\n\n${joinUrl.href}\n\nSign in or create an account using this email address, then select Join household. This link works once and expires in seven days.`,
+    text: `You’ve been invited to join ${householdName} on RoomMate.\n\n${joinUrl.href}\n\nCreate a RoomMate account (or sign in) using this email address, then select Join household. This link works once and expires in seven days.`,
   });
   const headers = {
     Authorization: `Bearer ${apiKey}`,
