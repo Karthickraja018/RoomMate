@@ -215,3 +215,68 @@ button:not(:disabled), select, summary { cursor: pointer; }
 /* Placeholder blocks shown while a dashboard page streams in. */
 @keyframes skeleton-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 .skeleton { background: var(--soft); border-radius: .6rem; animation: skeleton-pulse 1.3s ease-in-out infinite; }
+
+/* ---------- popups ---------- */
+dialog.modal { width: 100%; max-width: none; max-height: none; margin: auto 0 0; padding: 0; border: 0; background: transparent; color: var(--ink); overflow: visible; }
+dialog.modal::backdrop { background: #17282b8c; backdrop-filter: blur(2px); }
+body:has(dialog.modal[open]) { overflow: hidden; }
+.modal-card { display: flex; flex-direction: column; max-height: 92dvh; background: var(--surface); border-radius: 1.25rem 1.25rem 0 0; box-shadow: 0 -8px 32px #17282b40; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.15rem .35rem; }
+.modal-body { overflow-y: auto; overscroll-behavior: contain; padding: .5rem 1.15rem calc(1.25rem + env(safe-area-inset-bottom)); }
+dialog.modal[open] .modal-card { animation: sheet-in .2s ease-out; }
+@keyframes sheet-in { from { transform: translateY(1.5rem); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (min-width: 640px) {
+  dialog.modal { width: min(32rem, calc(100vw - 2rem)); margin: auto; }
+  .modal-card { max-height: 88dvh; border-radius: 1.25rem; box-shadow: 0 20px 60px #17282b55; }
+  .modal-head { padding: 1.15rem 1.5rem .35rem; }
+  .modal-body { padding: .5rem 1.5rem 1.5rem; }
+}
+.toast { position: fixed; z-index: 60; left: 50%; bottom: calc(var(--tabbar) + 1rem + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: .5rem; max-width: calc(100vw - 2rem); padding: .7rem 1.1rem; border-radius: .9rem; background: var(--ink); color: white; font-weight: 600; font-size: .95rem; box-shadow: 0 8px 24px #17282b55; animation: sheet-in .2s ease-out; }
+@media (min-width: 1024px) { .toast { bottom: 1.5rem; } }
+
+/* ---------- short choices as pills ---------- */
+fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
+.choice { display: flex; gap: .25rem; padding: .25rem; background: #e0e6de; border-radius: .95rem; }
+.choice label { position: relative; flex: 1 1 0; }
+.choice input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.choice span { display: grid; place-items: center; min-height: 2.5rem; padding: .3rem .6rem; border-radius: .7rem; font-weight: 650; font-size: .92rem; color: var(--muted); text-align: center; }
+.choice input:checked + span { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px #17282b26; }
+.choice input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+/* ---------- dropdowns ---------- */
+.field select {
+  appearance: none; cursor: pointer; padding-right: 2.6rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2353656a' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right .9rem center; background-size: 1rem;
+}
+.field select:hover { border-color: var(--ink); }
+.field select:focus-visible, .field input:focus-visible, .field textarea:focus-visible { outline: 2px solid var(--marigold); outline-offset: 1px; }
+@supports (appearance: base-select) {
+  .field select, .field select::picker(select) { appearance: base-select; }
+  .field select { display: flex; align-items: center; justify-content: space-between; gap: .5rem; background-image: none; padding-right: .8rem; }
+  .field select::picker-icon { content: ""; width: .5rem; height: .5rem; margin-right: .2rem; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg) translateY(-2px); transition: transform .15s ease; }
+  .field select:open::picker-icon { transform: rotate(-135deg) translateY(-2px); }
+  .field select::picker(select) { margin-block: .35rem; padding: .35rem; border: 1.5px solid var(--line-strong); border-radius: .9rem; background: var(--surface); box-shadow: 0 14px 36px #17282b38; max-height: min(20rem, 55dvh); }
+  .field select { background-color: var(--surface); }
+  .field select option { color: var(--ink); display: flex; align-items: center; gap: .6rem; min-height: 2.6rem; padding: .45rem .75rem; border-radius: .6rem; font-size: 1rem; font-weight: 500; cursor: pointer; }
+  .field select option:hover, .field select option:focus-visible { background: var(--soft); outline: 0; }
+  .field select option:checked { background: var(--marigold-tint); font-weight: 650; }
+  .field select option::checkmark { order: 2; margin-left: auto; color: var(--leaf); }
+  .field select option:disabled { color: var(--muted); }
+}
+
+/* ---------- compact form extras ---------- */
+.more { border-top: 1px solid var(--line); padding-top: .25rem; }
+.more > summary { display: flex; align-items: center; min-height: 2.75rem; font-weight: 650; font-size: .92rem; color: var(--muted); cursor: pointer; }
+.more[open] > summary { color: var(--ink); }
+.more > .more-body { display: grid; gap: .75rem; padding-bottom: .25rem; }
+.hint { color: var(--muted); font-size: .85rem; line-height: 1.4; }
+
+/* ---------- rotation order ---------- */
+.rotation { display: grid; gap: .4rem; }
+.rotation li { display: flex; align-items: center; gap: .5rem; min-height: 3rem; padding: .3rem .5rem .3rem .6rem; border: 1.5px solid var(--line); border-radius: .8rem; background: var(--surface); font-weight: 500; }
+.rotation li:not(.rotation-waiting) { border-color: var(--line-strong); }
+.rotation-waiting { background: transparent; color: var(--muted); border-style: dashed !important; }
+.rotation-number { display: grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem; border-radius: 999px; background: var(--marigold-tint); color: var(--ink); font-size: .85rem; font-weight: 700; }
+.rotation-waiting .rotation-number { background: var(--soft); color: var(--muted); }
+.rotation .icon-btn:disabled { opacity: .35; }

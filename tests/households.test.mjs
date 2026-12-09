@@ -28,6 +28,11 @@ async function database(t, withDomain = false) {
     await sql.exec(`
       create schema cron;
       create function cron.schedule(job text, schedule text, command text) returns bigint language sql as $$ select 1::bigint $$;
+      create schema net;
+      create table net.calls (url text, body jsonb, headers jsonb);
+      create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}',
+        timeout_milliseconds integer default 5000) returns bigint language sql as
+      $$ insert into net.calls values (url, body, headers); select 1::bigint $$;
       create schema storage;
       create table storage.buckets (
         id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]
@@ -40,7 +45,7 @@ async function database(t, withDomain = false) {
       grant usage on schema storage to authenticated;
       grant select, insert, delete on storage.objects to authenticated;
     `);
-    const domain = (await readdir(migrationDirectory)).filter((file) => /^20261209.*\.sql$/.test(file)).sort();
+    const domain = (await readdir(migrationDirectory)).filter((file) => /^(20261209|20261210).*\.sql$/.test(file)).sort();
     for (const file of domain) await sql.exec(await readFile(new URL(file, migrationDirectory), "utf8"));
   }
   for (const [index, id] of ids.entries()) {
@@ -324,6 +329,119 @@ test("recurrence follows household dates, keeps stable snapshots, and can be saf
   assert.equal(await generate("2026-12-08T18:30:00Z"), 0);
   assert.deepEqual(await asUser(sql, outsider, "select id from public.tasks"), []);
   await assert.rejects(() => asUser(sql, admin, "select private.generate_recurring_tasks()"), /permission denied/);
+});
+
+test("a daily recurring chore goes to a different roommate each day, even when one roommate is always free", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer, memberFour]);
+  // Two roommates carry other open chores, so the admin always has the lightest workload.
+  await assignedChore(sql, home, newcomer);
+  await assignedChore(sql, home, memberFour);
+  const [{ id: template }] = await asUser(sql, admin, `
+    select public.save_task_template($1, null, 'Wash dishes', '', 'Kitchen', 'normal', 2, false, 'daily',
+      null::smallint, '20:00'::time, current_date - 1, true) as id
+  `, [home]);
+  const week = [];
+  for (let day = 0; day < 6; day += 1) {
+    await sql.query("select private.generate_recurring_tasks(now() + make_interval(days => $1))", [day]);
+    await sql.exec("select private.process_chore_queue()");
+    const [{ id, assigned_to: owner }] = await sql.query(
+      "select id, assigned_to from public.tasks where template_id = $1 and assigned_to is not null and status = 'assigned' order by scheduled_on limit 1", [template],
+    ).then((result) => result.rows);
+    week.push(owner);
+    // The roommate finishes the chore, so their workload drops back to zero.
+    await sql.query("update public.tasks set status = 'approved', completed_at = now() where id = $1", [id]);
+  }
+  assert.equal(week.length, 6);
+  assert.equal(new Set(week.slice(0, 3)).size, 3, "the first three days go to three different roommates");
+  assert.deepEqual(week.slice(3), week.slice(0, 3), "the rotation then repeats in the same order");
+});
+
+test("an administrator fixes the order of a recurring chore and the calendar follows it", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer, memberFour]);
+  const saveTemplate = async (name) => (await asUser(sql, admin, `
+    select public.save_task_template($1, null, $2, '', 'Kitchen', 'normal', 2, false, 'daily',
+      null::smallint, '20:00'::time, current_date - 1, true) as id
+  `, [home, name]))[0].id;
+  const setOrder = (actor, template, members) => asUser(sql, actor, "select public.set_template_rotation($1, $2, $3::uuid[])", [home, template, members]);
+  const generateDays = async (count) => {
+    for (let day = 0; day < count; day += 1) {
+      await sql.query("select private.generate_recurring_tasks(now() + make_interval(days => $1))", [day]);
+      await sql.exec("select private.process_chore_queue()");
+    }
+  };
+  const turns = async (template) => (await sql.query(`
+    select task.assigned_to, (task.scheduled_on - template.starts_on) as turn
+    from public.tasks task join public.task_templates template on template.id = task.template_id
+    where task.template_id = $1 order by task.scheduled_on
+  `, [template])).rows;
+
+  const dishes = await saveTemplate("Wash dishes");
+  const order = [memberFour, admin, newcomer];
+  await assert.rejects(() => setOrder(newcomer, dishes, order), /administrator/);
+  await assert.rejects(() => setOrder(admin, dishes, [admin, admin]), /at most once/);
+  await assert.rejects(() => setOrder(admin, dishes, [outsider]), /at most once/);
+  await setOrder(admin, dishes, order);
+  assert.deepEqual((await asUser(sql, newcomer, `select member_id from public.task_template_rotation where template_id = $1 order by position`, [dishes])).map((row) => row.member_id), order);
+
+  await generateDays(6);
+  const dishDays = await turns(dishes);
+  assert.equal(dishDays.length, 6);
+  for (const { assigned_to: owner, turn } of dishDays) assert.equal(owner, order[turn % 3], `day ${turn} follows the fixed order`);
+
+  // A busy roommate is skipped for their turns; the next roommate in the order covers.
+  await asUser(sql, newcomer, "select public.save_availability($1, 'busy', null, null, null)", [home]);
+  const trash = await saveTemplate("Take out trash");
+  await setOrder(admin, trash, [newcomer, memberFour]);
+  await generateDays(3);
+  const trashDays = await turns(trash);
+  assert.ok(trashDays.length >= 3);
+  assert.ok(trashDays.every(({ assigned_to: owner }) => owner === memberFour), "the busy roommate's turns go to the next in the order");
+
+  // Clearing the order returns to automatic sharing.
+  await setOrder(admin, trash, []);
+  assert.deepEqual(await asUser(sql, admin, "select member_id from public.task_template_rotation where template_id = $1", [trash]), []);
+});
+
+test("device subscriptions follow the signed-in user and new notifications wake the delivery route", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer]);
+  const device = "https://push.example.test/device-one-long-enough";
+  const save = (user, endpoint = device) => asUser(sql, user, "select public.save_push_subscription($1, $2, $3, 'Test browser')", [endpoint, "p".repeat(40), "a".repeat(20)]);
+  const owned = (user) => asUser(sql, user, "select endpoint from public.push_subscriptions");
+
+  await save(admin);
+  assert.equal((await owned(admin)).length, 1);
+  assert.deepEqual(await owned(newcomer), []);
+  await save(newcomer); // the same browser, now signed in as someone else
+  assert.deepEqual(await owned(admin), []);
+  assert.equal((await owned(newcomer)).length, 1);
+  await asUser(sql, admin, "select public.remove_push_subscription($1)", [device]);
+  assert.equal((await owned(newcomer)).length, 1, "another user cannot remove this device");
+  await asUser(sql, newcomer, "select public.remove_push_subscription($1)", [device]);
+  assert.deepEqual(await owned(newcomer), []);
+  await assert.rejects(() => asUser(sql, null, "select public.save_push_subscription($1, $2, $3, null)", [device, "p".repeat(40), "a".repeat(20)]), /permission denied/);
+  await assert.rejects(() => save(admin, "http://insecure.example.test/not-allowed-device"), /check/);
+
+  const calls = async () => (await sql.query("select url, headers from net.calls")).rows;
+  await sql.exec("delete from net.calls");
+  await assignedChore(sql, home, newcomer);
+  assert.deepEqual(await calls(), [], "nothing is sent until the delivery route is configured");
+  await sql.exec("insert into private.push_settings (url, secret) values ('https://app.example.test/api/push/dispatch', 'shared-secret-value')");
+  await assignedChore(sql, home, newcomer);
+  assert.equal((await calls()).length, 1);
+  assert.equal((await calls())[0].url, "https://app.example.test/api/push/dispatch");
+  assert.equal((await calls())[0].headers.Authorization, "Bearer shared-secret-value");
+
+  await sql.exec("delete from net.calls");
+  await sql.query("select private.notify_roommates($1, 'grocery_added')", [home]);
+  assert.equal((await calls()).length, 1, "one request covers every roommate notified by the same update");
+
+  await sql.exec("delete from net.calls");
+  await sql.exec("update public.chore_notifications set pushed_at = now()");
+  await sql.exec("select private.ping_push_dispatcher(true)");
+  assert.equal((await calls()).length, 0, "nothing to retry once everything was handed over");
+  await sql.exec("update public.chore_notifications set created_at = now() - interval '2 minutes', pushed_at = null where id = (select id from public.chore_notifications limit 1)");
+  await sql.exec("select private.ping_push_dispatcher(true)");
+  assert.equal((await calls()).length, 1, "an overdue notification is retried");
 });
 
 test("members can record one-off chores and only household admins can cancel them", async (t) => {

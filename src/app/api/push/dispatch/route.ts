@@ -1,0 +1,109 @@
+import { createClient } from "@supabase/supabase-js";
+import { timingSafeEqual } from "node:crypto";
+import { type NextRequest, NextResponse } from "next/server";
+import { linkedRecord, noticeContent } from "@/lib/notice-text";
+import { defaultNoticePreferences, inQuietHours, type NoticePreferences } from "@/lib/notification-preferences";
+import { pushConfigured, sendPush, type PushPayload } from "@/lib/push";
+
+export const dynamic = "force-dynamic";
+
+const maxBatch = 200;
+const maxIndividual = 3;
+
+function authorised(request: NextRequest) {
+  const secret = process.env.PUSH_DISPATCH_SECRET;
+  if (!secret) return false;
+  const given = Buffer.from(request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "");
+  const expected = Buffer.from(secret);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+type Claimed = {
+  id: string; household_id: string; recipient_id: string; task_id: string | null; record_id: string | null;
+  event_type: string; tasks: { name: string } | { name: string }[] | null;
+};
+
+/**
+ * Called by the database whenever notifications are created, and once a minute to retry any that were missed.
+ * It hands each new notification to the recipient's devices.
+ */
+export async function POST(request: NextRequest) {
+  if (!authorised(request)) return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!pushConfigured() || !url || !serviceKey) return NextResponse.json({ error: "Push is not configured" }, { status: 503 });
+
+  const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const pending = await db.from("chore_notifications").select("id").is("pushed_at", null).gt("created_at", since)
+    .order("created_at").limit(maxBatch);
+  if (pending.error) return NextResponse.json({ error: "Could not read notifications" }, { status: 500 });
+  if (!pending.data.length) return NextResponse.json({ claimed: 0, sent: 0 });
+
+  // Claim first, so two overlapping runs never deliver the same notification twice.
+  const claim = await db.from("chore_notifications").update({ pushed_at: new Date().toISOString() })
+    .in("id", pending.data.map((row) => row.id)).is("pushed_at", null)
+    .select("id, household_id, recipient_id, task_id, record_id, event_type, tasks(name)");
+  if (claim.error) return NextResponse.json({ error: "Could not claim notifications" }, { status: 500 });
+  const rows = claim.data as unknown as Claimed[];
+  if (!rows.length) return NextResponse.json({ claimed: 0, sent: 0 });
+
+  const recipients = [...new Set(rows.map((row) => row.recipient_id))];
+  const households = [...new Set(rows.map((row) => row.household_id))];
+  const [subscriptions, preferences, zones] = await Promise.all([
+    db.from("push_subscriptions").select("endpoint, p256dh, auth, user_id").in("user_id", recipients),
+    db.from("notification_preferences").select("household_id, member_id, tone, sound, quiet_start, quiet_end, cooldown_minutes")
+      .in("household_id", households).in("member_id", recipients),
+    db.from("households").select("id, time_zone").in("id", households),
+  ]);
+  if (subscriptions.error || preferences.error || zones.error) {
+    await db.from("chore_notifications").update({ pushed_at: null }).in("id", rows.map((row) => row.id));
+    return NextResponse.json({ error: "Could not read devices" }, { status: 500 });
+  }
+
+  const gone = new Set<string>();
+  const delivered = new Set<string>();
+  const attempted = new Set<string>();
+  let sent = 0;
+
+  for (const recipient of recipients) {
+    const devices = subscriptions.data.filter((device) => device.user_id === recipient);
+    const mine = rows.filter((row) => row.recipient_id === recipient);
+    if (!devices.length) continue;
+
+    const messages: { rows: Claimed[]; payload: PushPayload }[] = mine.length > maxIndividual
+      ? [{ rows: mine, payload: { title: `${mine.length} new updates`, body: "Open RoomMate to catch up.", url: "/dashboard/inbox", tag: "roommate-inbox" } }]
+      : mine.map((row) => {
+        const prefs = (preferences.data.find((entry) => entry.household_id === row.household_id && entry.member_id === recipient)
+          ?? defaultNoticePreferences) as NoticePreferences;
+        const zone = zones.data.find((entry) => entry.id === row.household_id)?.time_zone ?? "UTC";
+        const task = Array.isArray(row.tasks) ? row.tasks[0] : row.tasks;
+        const content = noticeContent(row.event_type, prefs.tone, task?.name);
+        return {
+          rows: [row],
+          payload: {
+            ...content,
+            url: linkedRecord(row.event_type, row.record_id, row.task_id)?.href ?? "/dashboard/inbox",
+            tag: `roommate-${row.id}`,
+            silent: inQuietHours(prefs, zone),
+          },
+        };
+      });
+
+    for (const message of messages) {
+      const results = await Promise.all(devices.map(async (device) => ({ device, result: await sendPush(device, message.payload) })));
+      for (const { device, result } of results) {
+        if (result === "gone") gone.add(device.endpoint);
+        if (result === "sent") { sent += 1; message.rows.forEach((row) => delivered.add(row.id)); }
+        if (result === "failed") message.rows.forEach((row) => attempted.add(row.id));
+      }
+    }
+  }
+
+  if (gone.size) await db.from("push_subscriptions").delete().in("endpoint", [...gone]);
+  // A notification no device accepted because of a temporary problem is released so the next run retries it.
+  const retry = [...attempted].filter((id) => !delivered.has(id));
+  if (retry.length) await db.from("chore_notifications").update({ pushed_at: null }).in("id", retry);
+
+  return NextResponse.json({ claimed: rows.length, sent, removed: gone.size, retry: retry.length });
+}

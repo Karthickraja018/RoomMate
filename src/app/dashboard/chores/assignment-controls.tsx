@@ -1,4 +1,5 @@
 import { ActionForm } from "@/components/action-form";
+import { Modal } from "@/components/modal";
 import { availabilityLabel, type RoommateAvailability } from "@/lib/availability";
 import { assignChore, claimReplacement } from "./actions";
 
@@ -64,10 +65,9 @@ export function AssignmentControls({ householdId, choreId, assigneeId, roster, v
         </div>
       )}
       {administrator && (!assigneeId || candidates.length > 0) && (
-        <details className="disclosure disclosure-quiet">
-          <summary>{assigneeId ? "Change assignee" : "Assign chore"}</summary>
-          <div className="disclosure-body">
-            <ActionForm action={assignChore.bind(null, householdId, choreId)} label="Assign chore" secondary small>
+        <div className="mt-1">
+          <Modal label={assigneeId ? "Change assignee" : "Assign to a roommate"} title="Assign this chore" kind="link">
+            <ActionForm action={assignChore.bind(null, householdId, choreId)} label="Assign chore">
               <label className="field max-w-xs">Assignee
                 <select name="assignee" defaultValue="" required>
                   <option value="" disabled>Choose an assignee</option>
@@ -80,8 +80,8 @@ export function AssignmentControls({ householdId, choreId, assigneeId, roster, v
                 </select>
               </label>
             </ActionForm>
-          </div>
-        </details>
+          </Modal>
+        </div>
       )}
       {history.length > 0 && (
         <details className="disclosure disclosure-quiet">

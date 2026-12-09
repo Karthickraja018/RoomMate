@@ -3,58 +3,14 @@ import { BellRing, Sparkles } from "lucide-react";
 import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { PageHead } from "@/components/page-head";
+import { PushSetup } from "@/components/push-settings";
 import { requireIdentity } from "@/lib/auth";
 import { getMembership } from "@/lib/households";
+import { linkedRecord, tamil, titles } from "@/lib/notice-text";
 import { defaultNoticePreferences, type NoticePreferences } from "@/lib/notification-preferences";
 import { readInbox, saveNoticePreferences } from "./actions";
 
 export const metadata = { title: "Inbox" };
-
-const titles: Record<string, string> = {
-  assigned: "A chore was assigned to you",
-  replacement_open: "A chore needs someone to take it",
-  replacement_escalated: "A replacement needs an administrator",
-  replacement_claimed: "A roommate took your chore",
-  replacement_assigned: "Your chore was reassigned",
-  swap_requested: "A roommate requested a swap",
-  swap_accepted: "Your swap was accepted",
-  swap_declined: "Your swap was declined",
-  swap_closed: "A chore swap was closed",
-  review_requested: "A chore is ready for review",
-  review_approved: "Your chore was approved",
-  review_rejected: "Your chore needs rework",
-  availability_changed: "A roommate changed availability",
-  deadline_soon: "A chore is due soon",
-  deadline_passed: "A chore deadline has passed",
-  grocery_added: "An item was added to the shopping list",
-  grocery_requested: "The household needs a shopper",
-  grocery_assigned: "A roommate took the shopping chore",
-  grocery_purchased: "A shopping trip was recorded",
-  expense_added: "A household expense was recorded",
-  settlement_requested: "A roommate requested a payment",
-  settled: "A payment was recorded",
-};
-
-const tamil: Record<string, string> = {
-  assigned: "இது நம்ம வேலை!",
-  deadline_soon: "நேரம் நெருங்குது!",
-  deadline_passed: "நேரம் போயிடுச்சு!",
-  review_approved: "சூப்பர், வேலை முடிஞ்சது!",
-  review_rejected: "இன்னொரு ரவுண்டு!",
-  grocery_purchased: "லிஸ்ட் ரெடி, சாமானும் ரெடி!",
-};
-
-function linkedRecord(type: string, record: string | null, task: string | null) {
-  if (record && type === "expense_added") return { href: `/dashboard/expenses/${record}`, label: "View expense" };
-  if (record && (type === "settlement_requested" || type === "settled")) {
-    return { href: `/dashboard/expenses#settlement-${record}`, label: "View payment" };
-  }
-  if (record && type === "grocery_purchased") return { href: `/dashboard/groceries?state=purchased#trip-${record}`, label: "View shopping trip" };
-  if (record && type === "grocery_added") return { href: `/dashboard/groceries#item-${record}`, label: "View shopping list" };
-  if (type === "grocery_requested" || type === "grocery_assigned") return { href: "/dashboard/groceries", label: "View shopping responsibility" };
-  if (type === "availability_changed") return { href: "/dashboard/availability", label: "View availability" };
-  return task ? { href: `/dashboard/chores/${task}`, label: "View chore" } : null;
-}
 
 export default async function InboxPage() {
   const { client, userId } = await requireIdentity();
@@ -112,7 +68,8 @@ export default async function InboxPage() {
         </div>
         <details className="disclosure panel">
           <summary className="flex min-h-10 items-center gap-2 font-bold"><BellRing size={20} aria-hidden="true" />Notification settings</summary>
-          <div className="disclosure-body">
+          <div className="disclosure-body grid gap-5">
+            <PushSetup />
             <ActionForm action={saveNoticePreferences.bind(null, id)} label="Save settings">
               <label className="field">Tone
                 <select name="tone" defaultValue={prefs.tone}>
@@ -120,7 +77,7 @@ export default async function InboxPage() {
                 </select>
               </label>
               <label className="check"><input type="checkbox" name="sound" defaultChecked={prefs.sound} /> Play notification sounds</label>
-              <p className="muted text-sm">Quiet hours mute sounds in {household.data.time_zone}.</p>
+              <p className="muted text-sm">Quiet hours mute sounds and make notifications arrive silently in {household.data.time_zone}.</p>
               <div className="form-grid">
                 <label className="field">Quiet from<input name="start" type="time" defaultValue={prefs.quiet_start?.slice(0, 5)} /></label>
                 <label className="field">Quiet until<input name="end" type="time" defaultValue={prefs.quiet_end?.slice(0, 5)} /></label>

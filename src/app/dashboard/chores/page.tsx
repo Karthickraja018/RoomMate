@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { ActionForm } from "@/components/action-form";
+import { Modal } from "@/components/modal";
 import { Avatar } from "@/components/avatar";
 import { PageHead } from "@/components/page-head";
 import { StatusChip } from "@/components/status-chip";
@@ -42,13 +43,14 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
   const ordered = scope === "today" || scope === "mine"
     ? taskQuery.order("due_at")
     : taskQuery.order("scheduled_on", { ascending: false }).order("due_at");
-  const [tasks, templates, roommates] = await Promise.all([
+  const [tasks, templates, roommates, rotation] = await Promise.all([
     ordered.limit(50),
     client.from("task_templates").select("id, name, description, category, priority, effort_points, evidence_required, recurrence, weekday, due_time, starts_on, active")
       .eq("household_id", id).order("name"),
     client.rpc("household_availability", { target_household: id }),
+    client.from("task_template_rotation").select("template_id, position, member_id").eq("household_id", id).order("position"),
   ]);
-  if (tasks.error || templates.error || roommates.error) throw new Error("Could not load chores.");
+  if (tasks.error || templates.error || roommates.error || rotation.error) throw new Error("Could not load chores.");
   const needingCover = tasks.data.filter((task) => task.status === "available" || task.status === "escalated");
   const offers = new Map<string, ReplacementOffer>();
   const history = new Map<string, AssignmentEvent[]>();
@@ -68,6 +70,10 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
     history.set(entry.task_id, events);
   }
   const roster = roommates.data as RoommateAvailability[];
+  const people = roster.map((person) => ({ id: person.member_id, name: person.display_name }));
+  const orders = new Map<string, string[]>();
+  for (const row of rotation.data) orders.set(row.template_id, [...(orders.get(row.template_id) ?? []), row.member_id]);
+  const firstName = (member: string) => people.find((person) => person.id === member)?.name.split(" ")[0] ?? "Roommate";
   const deadline = fmt.long;
   const today = fmt.today;
   const tabs = [
@@ -80,7 +86,11 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
 
   return (
     <>
-      <PageHead title="Chores" sub={scope === "day" ? `Showing ${date}` : `Deadlines use ${zone}.`} />
+      <PageHead title="Chores" sub={scope === "day" ? `Showing ${date}` : `Deadlines use ${zone}.`}>
+        <Modal label="Add chore" title="Add a chore" kind="primary" icon={<Plus size={18} aria-hidden="true" />} defaultOpen={filters.add === "1"}>
+          <ActionForm action={createChore.bind(null, id)} label="Add chore"><ChoreFields today={today} roommates={admin ? people : undefined} /></ActionForm>
+        </Modal>
+      </PageHead>
       <nav aria-label="Chore views" className="seg mb-4">
         {tabs.map((tab) => <Link key={tab.key} href={tab.href} aria-current={scope === tab.key ? "page" : undefined}>{tab.label}</Link>)}
       </nav>
@@ -149,43 +159,40 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
           </ul>
           {tasks.data.length === 50 && <p className="muted text-sm">Showing the latest 50 results. Filter by date to see earlier chores.</p>}
         </div>
-        <div className="stack">
-          <details className="disclosure" open={filters.add === "1"}>
-            <summary className="disclosure-bar primary"><Plus size={20} aria-hidden="true" />Add a one-off chore</summary>
-            <div className="disclosure-body">
-              <div className="panel"><ActionForm action={createChore.bind(null, id)} label="Add chore"><ChoreFields today={today} /></ActionForm></div>
-            </div>
-          </details>
-          <section className="panel">
-            <h2 className="section-title mb-1">Recurring chores</h2>
-            <p className="muted mb-2 text-sm">Repeat on a schedule and are assigned for you.</p>
-            {templates.data.length === 0 && <p className="muted py-2 text-sm">No recurring chores yet.</p>}
-            {templates.data.map((template) => (
-              <details key={template.id} className="disclosure border-t border-[var(--line)] py-1">
-                <summary className="flex min-h-12 items-center gap-2 font-semibold">
-                  <span className="min-w-0 flex-1">{template.name}<span className="row-meta block font-normal">{template.active ? (template.recurrence === "daily" ? "Every day" : "Every week") : "Paused"} · due {template.due_time.slice(0, 5)}</span></span>
-                </summary>
-                <div className="disclosure-body pb-2">
-                  {admin ? (
-                    <ActionForm action={saveTemplate.bind(null, id, template.id)} label="Save schedule" secondary>
-                      <ChoreFields today={today} recurring template={template} />
-                    </ActionForm>
-                  ) : <p className="muted text-sm">{template.category} · {template.effort_points} points</p>}
-                </div>
-              </details>
-            ))}
+        <section className="panel">
+          <div className="section-head">
+            <h2 className="section-title">Recurring chores</h2>
             {admin && (
-              <details className="disclosure border-t border-[var(--line)] pt-2">
-                <summary className="disclosure-bar"><Plus size={18} aria-hidden="true" />Add a recurring chore</summary>
-                <div className="disclosure-body">
-                  <ActionForm action={saveTemplate.bind(null, id, null)} label="Add schedule">
-                    <ChoreFields today={today} recurring />
-                  </ActionForm>
-                </div>
-              </details>
+              <Modal label="Add" title="Add a recurring chore" small icon={<Plus size={16} aria-hidden="true" />}>
+                <ActionForm action={saveTemplate.bind(null, id, null)} label="Add recurring chore">
+                  <ChoreFields today={today} recurring roommates={people} />
+                </ActionForm>
+              </Modal>
             )}
-          </section>
-        </div>
+          </div>
+          <p className="muted mb-2 text-sm">Repeat on a schedule. {admin ? "Set the order roommates take turns, or leave it automatic." : "Each turn goes to the next roommate."}</p>
+          {templates.data.length === 0 && <p className="muted py-2 text-sm">No recurring chores yet.</p>}
+          <ul className="rows">
+            {templates.data.map((template) => (
+              <li key={template.id} className="row-main">
+                <span className="grow">
+                  <span className="row-title block">{template.name}</span>
+                  <span className="row-meta block">{template.active ? (template.recurrence === "daily" ? "Every day" : "Every week") : "Paused"} · due {template.due_time.slice(0, 5)} · {template.category}</span>
+                  <span className="row-meta block">{orders.get(template.id)?.length
+                    ? `Order: ${orders.get(template.id)!.map(firstName).join(" → ")}`
+                    : "Turns shared out automatically"}</span>
+                </span>
+                {admin && (
+                  <Modal label="Edit" title="Edit recurring chore" kind="link">
+                    <ActionForm action={saveTemplate.bind(null, id, template.id)} label="Save changes">
+                      <ChoreFields today={today} recurring template={template} roommates={people} order={orders.get(template.id)} />
+                    </ActionForm>
+                  </Modal>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
     </>
   );

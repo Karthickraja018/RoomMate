@@ -18,7 +18,7 @@ const choreInput = z.object({
 
 const templateInput = choreInput.extend({
   recurrence: z.enum(["daily", "weekly"]),
-  weekday: z.coerce.number().int().min(1).max(7),
+  weekday: z.coerce.number().int().min(1).max(7).default(1),
   active: z.literal("on").optional(),
 });
 
@@ -44,11 +44,18 @@ export async function createChore(householdId: string, _: ActionResult, form: Fo
   const input = choreInput.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: "Check the chore name, category, points, and deadline." };
   const { client } = await requireIdentity();
-  const { error } = await client.rpc("create_chore", {
+  const { data: choreId, error } = await client.rpc("create_chore", {
     ...fields(input.data, householdId), scheduled_day: input.data.date,
   });
   if (error) return { error: "The chore could not be saved." };
   refreshed();
+  const assignee = z.uuid().safeParse(form.get("assignee")).data;
+  if (assignee && typeof choreId === "string") {
+    const assigned = await client.rpc("assign_chore", { target_household: householdId, target_task: choreId, target_member: assignee });
+    if (assigned.error) return { message: "Chore created, but it could not be given to that roommate. Assign it from the list." };
+    revalidatePath("/dashboard/inbox");
+    return { message: "Chore created and assigned." };
+  }
   return { message: "Chore created." };
 }
 
@@ -56,7 +63,9 @@ export async function saveTemplate(householdId: string, templateId: string | nul
   const input = templateInput.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: "Check the chore details and schedule." };
   const { client } = await requireIdentity();
-  const { error } = await client.rpc("save_task_template", {
+  const order = z.array(z.uuid()).max(6).safeParse(form.getAll("rotation"));
+  if (!order.success) return { error: "Choose each roommate at most once." };
+  const { data: savedId, error } = await client.rpc("save_task_template", {
     ...fields(input.data, householdId),
     target_template: templateId,
     frequency: input.data.recurrence,
@@ -64,9 +73,11 @@ export async function saveTemplate(householdId: string, templateId: string | nul
     first_day: input.data.date,
     enabled: Boolean(input.data.active),
   });
-  if (error) return { error: "The recurring chore could not be saved." };
+  if (error || typeof savedId !== "string") return { error: "The recurring chore could not be saved." };
+  const ordered = await client.rpc("set_template_rotation", { target_household: householdId, target_template: savedId, ordered_members: order.data });
   refreshed();
-  return { message: "Recurring chore saved." };
+  if (ordered.error) return { error: "The chore was saved, but the roommate order could not be. Open it again and set the order." };
+  return { message: order.data.length ? "Recurring chore saved with your order." : "Recurring chore saved." };
 }
 
 export async function cancelChore(householdId: string, choreId: string): Promise<ActionResult> {

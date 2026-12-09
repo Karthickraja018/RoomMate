@@ -1,7 +1,8 @@
 "use client";
 
 import { Check, Copy } from "lucide-react";
-import { useActionState, useState, type ReactNode } from "react";
+import { useActionState, useContext, useEffect, useState, type ReactNode } from "react";
+import { ModalContext } from "@/components/modal";
 import type { ActionResult } from "@/lib/action-result";
 
 type Props = {
@@ -31,13 +32,17 @@ function CopyLink({ link }: { link: string }) {
 
 export function ActionForm({ action, children, label, secondary, danger, small }: Props) {
   const [state, submit, pending] = useActionState(action, {});
+  const modal = useContext(ModalContext);
+  const saved = state.message && !/^https?:\/\//.test(state.message) ? state.message : null;
+  // Inside a popup, a successful save closes it and shows a toast instead of an inline note.
+  useEffect(() => { if (saved) modal?.done(saved); }, [saved, state, modal]);
   const tone = danger ? " button-danger" : secondary ? " button-secondary" : "";
 
   return (
     <form action={submit} className="grid items-start gap-3">
       {children}
       {state.error && <p role="alert" className="feedback feedback-error">{state.error}</p>}
-      {state.message && (/^https?:\/\//.test(state.message) ? <CopyLink link={state.message} /> : <p role="status" className="feedback feedback-ok">{state.message}</p>)}
+      {state.message && !(modal && saved) && (/^https?:\/\//.test(state.message) ? <CopyLink link={state.message} /> : <p role="status" className="feedback feedback-ok">{state.message}</p>)}
       <div className="form-actions">
         <button disabled={pending} className={`button${tone}${small ? " button-small" : ""}`}>
           {pending ? "Working…" : label}

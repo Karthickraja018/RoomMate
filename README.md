@@ -28,10 +28,32 @@ If an email confirmation opens localhost, check **Authentication → URL Configu
 
 If confirmation reaches the Vercel dashboard and that page errors, check that the Supabase URL configured in Vercel points to the project with the application migrations. A `PGRST205` response for `profiles` or `household_members` means those tables are unavailable through that project's API. The first migration creates both tables and backfills profiles for existing Supabase Auth accounts.
 
-Apply the versioned migrations through `202612090008_email_invitations.sql` before exercising the Vercel preview. They provision the household, chores, availability, review rounds, points, groceries, linked expenses, reports, notifications, and emailed invitations. They also enable Cron and the notification Realtime publication. Evidence and receipts use private buckets with a 3 MB limit per file.
+Apply the versioned migrations through `202612100003_push_notifications.sql` before exercising the Vercel preview. They provision the household, chores, availability, review rounds, points, groceries, linked expenses, reports, notifications, emailed invitations, and recurring chores that rotate between roommates in an order the administrator can fix, and notifications that appear outside the app. They also enable Cron and the notification Realtime publication. Evidence and receipts use private buckets with a 3 MB limit per file.
 
 Set the server-side Vercel variables `RESEND_API_KEY` and `ROOMMATE_INVITE_FROM` for each environment that sends invitations. The sender can be `RoomMate <invites@your-domain.example>` using a domain you have verified in Resend. Supabase Auth sends registration confirmation emails separately through its SMTP configuration. [Resend sender domain setup](https://resend.com/docs/dashboard/domains/introduction)
 
 For the hosted smoke check, use a test household with an administrator and three roommates. Add chores, compare automatic assignments, and set a roommate unavailable at an assigned chore’s deadline. Confirm only one roommate can claim a replacement. Exercise a swap, photo submission, majority rejection and resubmission, and confirm one point award after approval. Record a shopping trip, reconcile its expense shares, record a partial settlement, and check the inbox and activity history. Check evidence and receipt access from a second household, test notification quiet hours, and visit the screens on a narrow viewport.
 
 See [Supabase redirects](https://supabase.com/docs/guides/auth/redirect-urls), [Supabase on Vercel](https://supabase.com/kb/faqs/database/nextjs-on-vercel), [Vercel GitHub deployments](https://vercel.com/docs/git/vercel-for-github), and [Vercel deployment promotion](https://vercel.com/docs/deployments/promoting-a-deployment).
+
+## Notifications outside the app
+
+RoomMate sends Web Push notifications to phones and computers, so chore, grocery and payment updates appear even when the app is closed. Each person turns them on per device from the banner on the dashboard or from **Inbox → Notification settings**. Their tone and quiet hours apply, and quiet hours deliver silently. On iPhone and iPad, add RoomMate to the Home Screen first and open it from there.
+
+How it works: every update already becomes a notification row. A database trigger asks the app's `/api/push/dispatch` route to deliver new rows, and a job retries anything missed every minute. The route sends to the recipient's subscribed devices and removes devices that no longer exist.
+
+Set it up once per environment:
+
+1. Generate keys with `npx web-push generate-vapid-keys`. Set `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` (an `https:` URL or `mailto:` address that identifies you to the push services).
+2. Set `PUSH_DISPATCH_SECRET` to a long random value, and set `SUPABASE_SERVICE_ROLE_KEY` as a server-only variable. Both are secrets: never prefix them with `NEXT_PUBLIC_`. Redeploy so the public key reaches the browser.
+3. Apply the migrations, then tell the database where to call. Run this in the SQL editor, using your canonical origin and the same secret as step 2. The `pg_net` extension must be enabled, which Supabase projects do by default.
+
+   ```sql
+   insert into private.push_settings (url, secret)
+   values ('https://your-app.example/api/push/dispatch', '<PUSH_DISPATCH_SECRET>')
+   on conflict (only_row) do update set url = excluded.url, secret = excluded.secret;
+   ```
+
+4. Open **Inbox → Notification settings**, turn notifications on, and press **Send a test**.
+
+For local development with the Supabase containers, the database must reach the app on your machine. Start the app with `npm run dev -- --hostname 0.0.0.0` and use `http://host.docker.internal:3000/api/push/dispatch` as the URL. Browsers only allow push on `https:` sites and on `localhost`, so open the app at `http://localhost:3000` when testing in the browser.

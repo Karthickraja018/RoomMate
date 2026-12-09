@@ -3,7 +3,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Plus } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
+import { Modal } from "@/components/modal";
 import { Avatar } from "@/components/avatar";
+import { Choice } from "@/components/choice";
 import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { householdMembers } from "@/lib/dashboard-data";
@@ -49,7 +51,13 @@ export default async function Expenses({ searchParams }: { searchParams: Promise
 
   return (
     <>
-      <PageHead title="Expenses" />
+      <PageHead title="Expenses">
+        <Modal label="Add expense" title="Add an expense" kind="primary" icon={<Plus size={18} aria-hidden="true" />} defaultOpen={query.add === "1"}>
+          <ActionForm action={saveExpense.bind(null, home, expenseId, null)} label="Save expense">
+            <ExpenseFields formId={expenseId} members={members} viewer={userId} date={day} categories={categories} />
+          </ActionForm>
+        </Modal>
+      </PageHead>
       <div className="split">
         <div className="stack">
           <section className={`panel panel-tint ${mine > 0 ? "tone-ok" : mine < 0 ? "tone-bad" : ""}`}>
@@ -63,29 +71,19 @@ export default async function Expenses({ searchParams }: { searchParams: Promise
             )}
           </section>
 
-          <details className="disclosure" open={query.add === "1"} id="add">
-            <summary className="disclosure-bar primary"><Plus size={20} aria-hidden="true" />Record an expense</summary>
-            <div className="disclosure-body">
-              <div className="panel">
-                <ActionForm action={saveExpense.bind(null, home, expenseId, null)} label="Save expense">
-                  <ExpenseFields formId={expenseId} members={members} viewer={userId} date={day} categories={categories} />
-                </ActionForm>
-                {admin && <details className="disclosure disclosure-quiet mt-3">
-                  <summary>Manage suggested categories</summary>
-                  <div className="disclosure-body">
-                    <ActionForm action={saveExpenseCategory.bind(null, home)} label="Save category" secondary small>
-                      <label className="field">Category name<input name="name" minLength={2} maxLength={60} required /></label>
-                      <label className="check"><input name="enabled" type="checkbox" defaultChecked /> Show in expense suggestions</label>
-                    </ActionForm>
-                    <p className="muted mt-2 text-sm">{categories.join(", ")}</p>
-                  </div>
-                </details>}
-              </div>
-            </div>
-          </details>
-
           <section>
-            <div className="section-head"><h2 className="section-title">Recent expenses</h2></div>
+            <div className="section-head">
+              <h2 className="section-title">Recent expenses</h2>
+              {admin && (
+                <Modal label="Categories" title="Expense categories" kind="link">
+                  <ActionForm action={saveExpenseCategory.bind(null, home)} label="Save category">
+                    <label className="field">Category name<input name="name" minLength={2} maxLength={60} required placeholder="Pet supplies" /></label>
+                    <label className="check"><input name="enabled" type="checkbox" defaultChecked /> Show in the category list</label>
+                    <p className="hint">Current: {categories.join(", ")}</p>
+                  </ActionForm>
+                </Modal>
+              )}
+            </div>
             <ul className="panel panel-flush rows">
               {!expenses.data.length && <li className="empty">No expenses yet. Record rent, bills, or anything you split.</li>}
               {expenses.data.map((expense) => (
@@ -131,29 +129,26 @@ export default async function Expenses({ searchParams }: { searchParams: Promise
           <section>
             <div className="section-head"><h2 className="section-title">Payments</h2></div>
             {first && (
-              <details className="disclosure mb-3">
-                <summary className="disclosure-bar">Record a payment</summary>
-                <div className="disclosure-body">
-                  <div className="panel">
-                    <ActionForm action={recordSettlement.bind(null, home, settlementId)} label="Save payment">
-                      <div className="form-grid">
-                        <label className="field">From
-                          <select name="sender" required defaultValue={first.sender}>
-                            {balances.filter((balance) => balance.net_paise < 0).map((entry) => <option key={entry.member_id} value={entry.member_id}>{name(entry.member_id)}</option>)}
-                          </select>
-                        </label>
-                        <label className="field">To
-                          <select name="receiver" required defaultValue={first.receiver}>
-                            {balances.filter((balance) => balance.net_paise > 0).map((entry) => <option key={entry.member_id} value={entry.member_id}>{name(entry.member_id)}</option>)}
-                          </select>
-                        </label>
-                        <label className="field">Amount in ₹<input name="amount" type="number" inputMode="decimal" step="0.01" min="0.01" required defaultValue={amountInput(first.amount)} /></label>
-                        <label className="field">What happened<select name="state"><option value="paid">Payment made</option><option value="request">Request payment</option></select></label>
-                      </div>
-                    </ActionForm>
-                  </div>
-                </div>
-              </details>
+              <div className="mb-3">
+                <Modal label="Record a payment" title="Record a payment" icon={<Plus size={16} aria-hidden="true" />}>
+                  <ActionForm action={recordSettlement.bind(null, home, settlementId)} label="Save payment">
+                    <Choice name="state" label="What happened" options={[{ value: "paid", label: "Payment made" }, { value: "request", label: "Request payment" }]} />
+                    <div className="form-grid">
+                      <label className="field">From
+                        <select name="sender" required defaultValue={first.sender}>
+                          {balances.filter((balance) => balance.net_paise < 0).map((entry) => <option key={entry.member_id} value={entry.member_id}>{name(entry.member_id)}</option>)}
+                        </select>
+                      </label>
+                      <label className="field">To
+                        <select name="receiver" required defaultValue={first.receiver}>
+                          {balances.filter((balance) => balance.net_paise > 0).map((entry) => <option key={entry.member_id} value={entry.member_id}>{name(entry.member_id)}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <label className="field">Amount in ₹<input name="amount" type="number" inputMode="decimal" step="0.01" min="0.01" required defaultValue={amountInput(first.amount)} /></label>
+                  </ActionForm>
+                </Modal>
+              </div>
             )}
             <ul className="panel panel-flush rows">
               {payments.data.length === 0 && <li className="empty">No payments yet.</li>}

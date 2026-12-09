@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Plus } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
+import { Modal } from "@/components/modal";
 import { PageHead } from "@/components/page-head";
 import { SplitFields } from "@/components/split-fields";
 import { requireIdentity } from "@/lib/auth";
@@ -47,7 +48,13 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageHead title="Groceries" sub={view === "pending" ? (items.length ? `${items.length} on the list${items.some((item) => item.urgent) ? `, ${items.filter((item) => item.urgent).length} urgent` : ""}` : "The list is empty") : "Past shopping trips"} />
+      <PageHead title="Groceries" sub={view === "pending" ? (items.length ? `${items.length} on the list${items.some((item) => item.urgent) ? `, ${items.filter((item) => item.urgent).length} urgent` : ""}` : "The list is empty") : "Past shopping trips"}>
+        {view === "pending" && (
+          <Modal label="Add item" title="Add to the shopping list" kind="primary" icon={<Plus size={18} aria-hidden="true" />} defaultOpen={query.add === "1"}>
+            <ActionForm action={saveItem.bind(null, home, null)} label="Add to list"><ItemFields focus /></ActionForm>
+          </Modal>
+        )}
+      </PageHead>
       <nav aria-label="Grocery views" className="seg mb-4">
         <Link href="/dashboard/groceries" aria-current={view === "pending" ? "page" : undefined}>Shopping list</Link>
         <Link href="/dashboard/groceries?state=purchased" aria-current={view === "purchased" ? "page" : undefined}>Purchased</Link>
@@ -55,12 +62,6 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
       <div className="split">
         <div className="stack">
           {view === "pending" ? <>
-            <details className="disclosure" open={query.add === "1"}>
-              <summary className="disclosure-bar primary"><Plus size={20} aria-hidden="true" />Add an item</summary>
-              <div className="disclosure-body">
-                <div className="panel"><ActionForm action={saveItem.bind(null, home, null)} label="Add to list"><ItemFields focus={query.add === "1"} /></ActionForm></div>
-              </div>
-            </details>
             <ul className="panel panel-flush rows">
               {!items.length && <li className="empty">Nothing on the shopping list yet. Add what you’re running out of.</li>}
               {items.map((item) => (
@@ -73,13 +74,14 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
                     </div>
                     {item.urgent && <span className="chip chip-bad">Urgent</span>}
                   </div>
-                  <details className="disclosure disclosure-quiet">
-                    <summary>Edit or remove</summary>
-                    <div className="disclosure-body grid gap-4">
-                      <ActionForm action={saveItem.bind(null, home, item.id)} label="Save changes" secondary><ItemFields item={item} /></ActionForm>
-                      <ActionForm action={removeItem.bind(null, home, item.id)} label="Remove from list" danger small>{null}</ActionForm>
-                    </div>
-                  </details>
+                  <div className="mt-1">
+                    <Modal label="Edit or remove" title={`Edit ${item.name}`} kind="link">
+                      <div className="grid gap-4">
+                        <ActionForm action={saveItem.bind(null, home, item.id)} label="Save changes"><ItemFields item={item} /></ActionForm>
+                        <ActionForm action={removeItem.bind(null, home, item.id)} label="Remove from list" danger small>{null}</ActionForm>
+                      </div>
+                    </Modal>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -110,11 +112,8 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
               <Link className="text-link mb-3 inline-block text-sm" href={`/dashboard/chores/${shopper.task_id}`}>See the shopping chore</Link>
               {canClaim && <ActionForm action={claimShopping.bind(null, home, shopper.task_id)} label="I’ll do the shopping">{null}</ActionForm>}
               {ownChore && items.length > 0 && (
-                <details className="disclosure" open>
-                  <summary className="disclosure-bar primary">Record what you bought</summary>
-                  <div className="disclosure-body">
+                <Modal label="Record what you bought" title="Record what you bought" kind="primary">
                     <ActionForm action={recordTrip.bind(null, home, tripId, shopper.task_id)} label="Save trip and mark chore done">
-                      <label className="field">Shopping date<input name="date" type="date" required defaultValue={day} /></label>
                       <fieldset className="fieldset">
                         <legend>Tick what you bought and enter the cost</legend>
                         {items.map((item) => (
@@ -131,23 +130,30 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
                           </div>
                         ))}
                       </fieldset>
-                      <SplitFields members={members.filter((member) => member.active)} />
-                      <label className="field">Receipt (optional)<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></label>
+                      <details className="more disclosure">
+                        <summary>Date, split and receipt</summary>
+                        <div className="more-body">
+                          <label className="field">Shopping date<input name="date" type="date" required defaultValue={day} /></label>
+                          <SplitFields members={members.filter((member) => member.active)} />
+                          <label className="field">Receipt<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></label>
+                        </div>
+                      </details>
                     </ActionForm>
-                  </div>
-                </details>
+                </Modal>
               )}
             </>
           ) : items.length > 0 ? (
             <>
               <p className="muted mb-3 text-sm">Nobody is on the shopping run yet. Pick a day and time, and a roommate can take it.</p>
-              <ActionForm action={requestShopping.bind(null, home)} label="Ask for a shopper">
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="field">Shopping date<input name="date" type="date" required defaultValue={day} /></label>
-                  <label className="field">Due time<input name="time" type="time" required defaultValue="19:00" /></label>
-                </div>
-                <p className="muted text-sm">Times use {zone}.</p>
-              </ActionForm>
+              <Modal label="Ask for a shopper" title="Ask for a shopper" kind="primary">
+                <ActionForm action={requestShopping.bind(null, home)} label="Post shopping chore">
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="field">Date<input name="date" type="date" required defaultValue={day} /></label>
+                    <label className="field">Due by<input name="time" type="time" required defaultValue="19:00" /></label>
+                  </div>
+                  <p className="hint">Times use {zone}. A roommate can then take the shopping run.</p>
+                </ActionForm>
+              </Modal>
             </>
           ) : <p className="muted text-sm">Add an item to ask for a shopper.</p>}
         </section>

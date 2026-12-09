@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { ActionForm } from "@/components/action-form";
+import { Modal } from "@/components/modal";
 import { Avatar } from "@/components/avatar";
 import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
@@ -43,7 +44,18 @@ export default async function ExpenseDetails({ params }: { params: Promise<{ id:
   return (
     <>
       <PageHead title={expense.description} back={{ href: "/dashboard/expenses", label: "Expenses" }}
-        sub={`${expense.category} · Paid by ${name(expense.payer_id)} · ${expense.purchased_on}`} />
+        sub={`${expense.category} · Paid by ${name(expense.payer_id)} · ${expense.purchased_on}`}>
+        {canEdit && (
+          <Modal label="Edit expense" title="Edit expense" kind="primary">
+            <ActionForm key={expense.revision} action={saveExpense.bind(null, home, id, expense.revision)} label="Save changes">
+              <ExpenseFields formId={id} members={members} viewer={userId} date={expense.purchased_on}
+                expense={{ ...expense, split_method: method }}
+                shares={Object.fromEntries(shares.data.map((share) => [share.member_id, share.basis]))} linkedTrip={Boolean(trip.data)}
+                categories={categorySuggestions(categories.data)} />
+            </ActionForm>
+          </Modal>
+        )}
+      </PageHead>
       <div className="split split-even">
         <div className="stack">
           <section className="panel">
@@ -70,17 +82,6 @@ export default async function ExpenseDetails({ params }: { params: Promise<{ id:
             ))}</ul>
           </section>}
         </div>
-        {canEdit && (
-          <section className="panel">
-            <h2 className="section-title mb-3">Edit expense</h2>
-            <ActionForm key={expense.revision} action={saveExpense.bind(null, home, id, expense.revision)} label="Save changes">
-              <ExpenseFields formId={id} members={members} viewer={userId} date={expense.purchased_on}
-                expense={{ ...expense, split_method: method }}
-                shares={Object.fromEntries(shares.data.map((share) => [share.member_id, share.basis]))} linkedTrip={Boolean(trip.data)}
-                categories={categorySuggestions(categories.data)} />
-            </ActionForm>
-          </section>
-        )}
       </div>
     </>
   );

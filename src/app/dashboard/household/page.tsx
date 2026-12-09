@@ -1,7 +1,8 @@
-import { CalendarClock, ChevronRight } from "lucide-react";
+import { CalendarClock, ChevronRight, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
+import { Modal } from "@/components/modal";
 import { Avatar } from "@/components/avatar";
 import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
@@ -31,7 +32,20 @@ export default async function HouseholdPage() {
       <div className="split">
         <div className="stack">
           <section>
-            <div className="section-head"><h2 className="section-title">Roommates</h2></div>
+            <div className="section-head">
+              <h2 className="section-title">Roommates</h2>
+              {isAdmin && activeCount < 6 && (
+                <Modal label="Invite" title="Invite a roommate" small icon={<UserPlus size={16} aria-hidden="true" />}>
+                  <ActionForm action={createInvitation.bind(null, householdId)} label="Send invitation">
+                    <label className="field">
+                      Roommate’s email address
+                      <input type="email" name="email" autoComplete="off" maxLength={254} required placeholder="name@example.com" />
+                    </label>
+                    <p className="hint">They get a link that works once and expires in seven days.</p>
+                  </ActionForm>
+                </Modal>
+              )}
+            </div>
             <ul className="panel panel-flush rows">
               {roster.data.map((member) => {
                 const person = Array.isArray(member.profiles) ? member.profiles[0] : member.profiles;
@@ -67,18 +81,6 @@ export default async function HouseholdPage() {
               })}
             </ul>
           </section>
-          {isAdmin && activeCount < 6 && (
-            <section className="panel">
-              <h2 className="section-title">Invite a roommate</h2>
-              <p className="muted mt-1 mb-3 text-sm">Each link works once and expires in seven days.</p>
-              <ActionForm action={createInvitation.bind(null, householdId)} label="Send invitation">
-                <label className="field">
-                  Roommate’s email address
-                  <input type="email" name="email" autoComplete="off" maxLength={254} required />
-                </label>
-              </ActionForm>
-            </section>
-          )}
           <Link href="/dashboard/availability" className="panel row-main">
             <CalendarClock size={22} aria-hidden="true" />
             <span className="grow"><span className="row-title block">Your availability</span><span className="row-meta block">Mark yourself busy, out, or on leave</span></span>

@@ -1,10 +1,12 @@
 import { LogOut } from "lucide-react";
+import { PushPrompt } from "@/components/push-settings";
+import { SignOutForm } from "@/components/sign-out-form";
 import { AppNav, InboxBell } from "@/components/app-nav";
 import { Brand } from "@/components/brand";
 import { requireIdentity } from "@/lib/auth";
 import { getMembership } from "@/lib/households";
 import { defaultNoticePreferences, type NoticePreferences } from "@/lib/notification-preferences";
-import { signOut } from "../(auth)/actions";
+import { Toaster } from "@/components/toaster";
 import { HouseholdLive } from "./household-live";
 
 export const metadata = { title: "Household" };
@@ -22,18 +24,19 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const unread = live?.[1].count ?? 0;
 
   const signOutForm = (
-    <form action={signOut} className="grid gap-2">
+    <SignOutForm className="grid gap-2">
       {typeof email === "string" && <p className="muted truncate px-2 text-sm">{email}</p>}
       <button className="button button-secondary button-small"><LogOut size={16} aria-hidden="true" />Sign out</button>
-    </form>
+    </SignOutForm>
   );
 
   if (!membership) {
     return (
       <>
+        <Toaster />
         <header className="app-top" style={{ display: "block" }}>
           <div className="app-top-inner"><Brand href="/dashboard" />
-            <form action={signOut}><button className="button button-secondary button-small"><LogOut size={16} aria-hidden="true" />Sign out</button></form>
+            <SignOutForm><button className="button button-secondary button-small"><LogOut size={16} aria-hidden="true" />Sign out</button></SignOutForm>
           </div>
         </header>
         <main className="page">{children}</main>
@@ -43,12 +46,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <>
+      <Toaster />
       <AppNav unread={unread}>{signOutForm}</AppNav>
       <div className="app-body">
         <header className="app-top">
           <div className="app-top-inner"><Brand href="/dashboard" /><InboxBell unread={unread} /></div>
         </header>
         <main className="page">
+          <PushPrompt />
           {live && <HouseholdLive member={userId} household={membership.household_id}
             preferences={(live[0].data ?? defaultNoticePreferences) as NoticePreferences} zone={membership.time_zone} />}
           {children}

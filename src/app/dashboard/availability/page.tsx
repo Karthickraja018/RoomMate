@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
+import { Modal } from "@/components/modal";
 import { Avatar } from "@/components/avatar";
 import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
@@ -43,10 +44,9 @@ export default async function AvailabilityPage() {
             {self && self.state !== "available" && (
               <div className="mt-3"><ActionForm action={becomeAvailable.bind(null, id)} label="I’m available now">{null}</ActionForm></div>
             )}
-            <details className="disclosure mt-3" open={!self || self.state === "available"}>
-              <summary className="disclosure-bar">Set a busy period</summary>
-              <div className="disclosure-body">
-                <ActionForm action={saveAvailability.bind(null, id)} label="Save availability">
+            <div className="mt-3">
+              <Modal label="Set a busy period" title="Set a busy period" kind="primary">
+                <ActionForm action={saveAvailability.bind(null, id)} label="Save">
                   <label className="field">Status
                     <select name="state">
                       <option value="busy">Busy</option>
@@ -55,15 +55,19 @@ export default async function AvailabilityPage() {
                       <option value="leave">On leave</option>
                     </select>
                   </label>
-                  <div className="form-grid">
-                    <label className="field">From<input type="datetime-local" name="starts" /></label>
-                    <label className="field">Until<input type="datetime-local" name="ends" /></label>
-                  </div>
-                  <p className="muted text-sm">Leave “From” blank to start now. Leave “Until” blank to stay unavailable until you change it.</p>
-                  <label className="field">Reason (only you can see it)<textarea name="reason" rows={2} maxLength={300} /></label>
+                  <label className="field">Until<input type="datetime-local" name="ends" /></label>
+                  <p className="hint">Leave “Until” blank to stay unavailable until you mark yourself available.</p>
+                  <details className="more disclosure">
+                    <summary>More options</summary>
+                    <div className="more-body">
+                      <label className="field">From<input type="datetime-local" name="starts" /></label>
+                      <p className="hint">Leave blank to start now.</p>
+                      <label className="field">Reason (only you can see it)<textarea name="reason" rows={2} maxLength={300} /></label>
+                    </div>
+                  </details>
                 </ActionForm>
-              </div>
-            </details>
+              </Modal>
+            </div>
           </section>
           <section>
             <div className="section-head"><h2 className="section-title">Your history</h2></div>
