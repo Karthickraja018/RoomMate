@@ -17,7 +17,7 @@ async function database(t, withDomain = false) {
     create role anon;
     create role authenticated;
     create schema auth;
-    create table auth.users (id uuid primary key, raw_user_meta_data jsonb);
+    create table auth.users (id uuid primary key, raw_user_meta_data jsonb, email text, email_confirmed_at timestamptz);
     create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to authenticated;
@@ -44,7 +44,7 @@ async function database(t, withDomain = false) {
     for (const file of domain) await sql.exec(await readFile(new URL(file, migrationDirectory), "utf8"));
   }
   for (const [index, id] of ids.entries()) {
-    await sql.query("insert into auth.users values ($1, jsonb_build_object('display_name', $2::text))", [id, `Roommate ${index + 1}`]);
+    await sql.query("insert into auth.users (id, raw_user_meta_data) values ($1, jsonb_build_object('display_name', $2::text))", [id, `Roommate ${index + 1}`]);
   }
   return sql;
 }
@@ -83,6 +83,23 @@ async function assignedChore(sql, home, assignee) {
   await asUser(sql, admin, "select public.assign_chore($1, $2, $3)", [home, task.id, assignee]);
   return task.id;
 }
+
+test("an emailed invitation requires the intended verified address", async (t) => {
+  const { sql, home } = await domainHousehold(t, [memberFour]);
+  const email = "roommate@example.test";
+  const createEmailInvite = (actor) => asUser(sql, actor,
+    "select public.create_email_invitation($1, $2) as invitation", [home, `  ${email.toUpperCase()}  `]);
+
+  await assert.rejects(() => createEmailInvite(memberFour), /Only an active administrator/);
+  const [{ invitation }] = await createEmailInvite(admin);
+  assert.equal(invitation.household_name, "Maple House");
+  await sql.query("update auth.users set email = 'other@example.test', email_confirmed_at = now() where id = $1", [outsider]);
+  await assert.rejects(() => join(sql, outsider, invitation.code), /verified email address/);
+  await sql.query("update auth.users set email = $2 where id = $1", [newcomer, email]);
+  await assert.rejects(() => join(sql, newcomer, invitation.code), /verified email address/);
+  await sql.query("update auth.users set email_confirmed_at = now() where id = $1", [newcomer]);
+  assert.deepEqual(await join(sql, newcomer, invitation.code), [{ id: home }]);
+});
 
 test("replacement offers preserve the old assignment and allow a single claimant", async (t) => {
   const { sql, home } = await domainHousehold(t);

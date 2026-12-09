@@ -8,7 +8,7 @@ RoomMate is a household management app built with Next.js and Supabase for deplo
 2. Start Docker, then run `supabase start` from this directory. The local stack applies migrations on a fresh database. Use `supabase migration up` to apply new migrations to an existing local stack.
 3. Copy `.env.example` to `.env.local` and enter the Supabase publishable key displayed by `supabase status`. Keep the Site URL consistent with the address you use for Next.js.
 4. Run `npm run dev -- --hostname 127.0.0.1` and open [RoomMate](http://127.0.0.1:3000). Register an account and use the confirmation link from [Mailpit](http://127.0.0.1:54324).
-5. Create a household, generate an invitation link, and open it using a separate browser session to register or sign in as the invited roommate.
+5. To test emailed invitations, configure `RESEND_API_KEY` and `ROOMMATE_INVITE_FROM` in `.env.local`. Create a household, send an invitation from the Household page, and open it in a separate browser session. Sign in or register with the invited email address and select **Join household**.
 
 `npm run check` runs ESLint, TypeScript, embedded PostgreSQL tests, and the production build. The database tests exercise the application migration with stand-ins for Supabase's auth roles and user ID function.
 
@@ -24,7 +24,9 @@ If an email confirmation opens localhost, check **Authentication → URL Configu
 
 If confirmation reaches the Vercel dashboard and that page errors, check that the Supabase URL configured in Vercel points to the project with the application migrations. A `PGRST205` response for `profiles` or `household_members` means those tables are unavailable through that project's API. The first migration creates both tables and backfills profiles for existing Supabase Auth accounts.
 
-Apply all ten versioned migrations to the preview project's Supabase database before exercising the Vercel preview. The migrations through `202612090007_notification_settings.sql` provision the household, chores, availability, review rounds, points, groceries, linked expenses, reports, and notifications. They also enable Cron and the notification Realtime publication. Evidence and receipts use private buckets with a 3 MB limit per file.
+Apply the versioned migrations through `202612090008_email_invitations.sql` before exercising the Vercel preview. They provision the household, chores, availability, review rounds, points, groceries, linked expenses, reports, notifications, and emailed invitations. They also enable Cron and the notification Realtime publication. Evidence and receipts use private buckets with a 3 MB limit per file.
+
+Set the server-side Vercel variables `RESEND_API_KEY` and `ROOMMATE_INVITE_FROM` for each environment that sends invitations. The sender can be `RoomMate <invites@your-domain.example>` using a domain you have verified in Resend. Supabase Auth sends registration confirmation emails separately through its SMTP configuration. [Resend sender domain setup](https://resend.com/docs/dashboard/domains/introduction)
 
 For the hosted smoke check, use a test household with an administrator and three roommates. Add chores, compare automatic assignments, and set a roommate unavailable at an assigned chore’s deadline. Confirm only one roommate can claim a replacement. Exercise a swap, photo submission, majority rejection and resubmission, and confirm one point award after approval. Record a shopping trip, reconcile its expense shares, record a partial settlement, and check the inbox and activity history. Check evidence and receipt access from a second household, test notification quiet hours, and visit the screens on a narrow viewport.
 
