@@ -84,6 +84,7 @@ const assignmentErrors = new Set([
   "This roommate is unavailable for this chore",
   "This replacement offer is closed",
   "You are not eligible to take this chore",
+  "The shopper owns this recorded trip",
 ]);
 
 export async function assignChore(householdId: string, choreId: string, _: ActionResult, form: FormData): Promise<ActionResult> {

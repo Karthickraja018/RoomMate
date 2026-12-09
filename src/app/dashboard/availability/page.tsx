@@ -26,7 +26,7 @@ export default async function AvailabilityPage() {
   const self = roster.find((roommate) => roommate.member_id === userId);
   const zone = household.data.time_zone;
   const format = new Intl.DateTimeFormat("en-IN", { timeZone: zone, dateStyle: "medium", timeStyle: "short" });
-  const now = Date.now();
+  const now = new Date().getTime();
 
   return (
     <>

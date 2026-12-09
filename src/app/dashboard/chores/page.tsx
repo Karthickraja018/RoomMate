@@ -1,4 +1,5 @@
 import { CalendarDays, ListChecks } from "lucide-react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { ActionForm } from "@/components/action-form";
@@ -29,7 +30,9 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
   let taskQuery = client.from("tasks")
     .select("id, name, description, category, priority, effort_points, scheduled_on, due_at, status, assigned_to")
     .eq("household_id", id);
-  if (status) taskQuery = taskQuery.eq("status", status);
+  const now = new Date();
+  if (status === "overdue") taskQuery = taskQuery.lt("due_at", now.toISOString()).not("status", "in", "(submitted,approved,cancelled)");
+  else if (status) taskQuery = taskQuery.eq("status", status);
   if (date) taskQuery = taskQuery.eq("scheduled_on", date);
   const [household, tasks, templates, roommates] = await Promise.all([
     client.from("households").select("time_zone").eq("id", id).single(),
@@ -86,10 +89,13 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
               <li id={`chore-${task.id}`} className="scroll-mt-4 py-4" key={task.id}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <h3 className="font-bold">{task.name}</h3>
+                    <h3 className="font-bold"><Link className="hover:underline" href={`/dashboard/chores/${task.id}`}>{task.name}</Link></h3>
                     <p className="muted text-sm">{task.category} · {task.effort_points} points · {task.priority} priority</p>
                   </div>
-                  <span className="rounded-full bg-[var(--soft)] px-3 py-1 text-xs font-semibold text-[var(--accent-dark)]">{statuses[task.status as keyof typeof statuses]}</span>
+                  <span className="rounded-full bg-[var(--soft)] px-3 py-1 text-xs font-semibold text-[var(--accent-dark)]">
+                    {statuses[task.status as keyof typeof statuses]}
+                    {Date.parse(task.due_at) < now.getTime() && !["submitted", "approved", "cancelled", "overdue"].includes(task.status) && " · Overdue"}
+                  </span>
                 </div>
                 {task.description && <p className="mt-2 text-sm">{task.description}</p>}
                 <p className="muted mt-2 text-sm">Due {deadline.format(new Date(task.due_at))}</p>
@@ -103,6 +109,7 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
                   offer={offers.get(task.id)}
                   history={history.get(task.id) ?? []}
                   deadline={deadline}
+                  checkedAt={now.getTime()}
                 />
                 {admin && !["cancelled", "approved", "submitted"].includes(task.status) && (
                   <details className="mt-2 text-sm">

@@ -23,6 +23,8 @@ const assignmentLabels: Record<string, string> = {
   manual: "Assigned by an administrator",
   replacement_claim: "Replacement accepted",
   replacement_fallback: "Automatically reassigned",
+  swap: "Transferred by swap",
+  grocery_claim: "Shopping chore accepted",
 };
 
 type Props = {
@@ -35,14 +37,15 @@ type Props = {
   offer?: ReplacementOffer;
   history: AssignmentEvent[];
   deadline: Intl.DateTimeFormat;
+  checkedAt: number;
 };
 
-export function AssignmentControls({ householdId, choreId, assigneeId, roster, viewerId, administrator, offer, history, deadline }: Props) {
+export function AssignmentControls({ householdId, choreId, assigneeId, roster, viewerId, administrator, offer, history, deadline, checkedAt }: Props) {
   const assignee = roster.find((roommate) => roommate.member_id === assigneeId);
   const viewer = roster.find((roommate) => roommate.member_id === viewerId);
   const candidates = roster.filter((roommate) => roommate.member_id !== assigneeId);
   const previousAssignee = roster.find((roommate) => roommate.member_id === offer?.previous_assignee);
-  const offerOpen = offer?.status === "open" && Date.parse(offer.expires_at) > Date.now();
+  const offerOpen = offer?.status === "open" && Date.parse(offer.expires_at) > checkedAt;
   const canClaim = offer && offerOpen && viewer?.state === "available" && viewerId !== offer.previous_assignee;
 
   return (
