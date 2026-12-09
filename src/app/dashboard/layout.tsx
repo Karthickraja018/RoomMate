@@ -14,13 +14,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const { client, email, userId } = await requireIdentity();
   const membership = await getMembership();
   const live = membership ? await Promise.all([
-    client.from("households").select("time_zone").eq("id", membership.household_id).single(),
     client.from("notification_preferences").select("tone,sound,quiet_start,quiet_end,cooldown_minutes")
       .eq("household_id", membership.household_id).eq("member_id", userId).maybeSingle(),
     client.from("chore_notifications").select("id", { count: "exact", head: true })
       .eq("household_id", membership.household_id).eq("recipient_id", userId).is("read_at", null),
   ]) : null;
-  const unread = live?.[2].count ?? 0;
+  const unread = live?.[1].count ?? 0;
 
   const signOutForm = (
     <form action={signOut} className="grid gap-2">
@@ -50,8 +49,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <div className="app-top-inner"><Brand href="/dashboard" /><InboxBell unread={unread} /></div>
         </header>
         <main className="page">
-          {live?.[0].data && <HouseholdLive member={userId} household={membership.household_id}
-            preferences={(live[1].data ?? defaultNoticePreferences) as NoticePreferences} zone={live[0].data.time_zone} />}
+          {live && <HouseholdLive member={userId} household={membership.household_id}
+            preferences={(live[0].data ?? defaultNoticePreferences) as NoticePreferences} zone={membership.time_zone} />}
           {children}
         </main>
       </div>

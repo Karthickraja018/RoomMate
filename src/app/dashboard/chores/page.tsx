@@ -28,9 +28,7 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
   const status = filters.status && Object.hasOwn(statuses, filters.status) ? filters.status : undefined;
   const date = z.iso.date().safeParse(filters.date).data;
   const scope = date ? "day" : filters.scope === "mine" || filters.scope === "all" ? filters.scope : "today";
-  const household = await client.from("households").select("time_zone").eq("id", id).single();
-  if (household.error) throw new Error("Could not load chores.");
-  const zone = household.data.time_zone;
+  const zone = membership.time_zone;
   const fmt = zoneFormats(zone);
   let taskQuery = client.from("tasks")
     .select("id, name, description, category, priority, effort_points, scheduled_on, due_at, status, assigned_to")

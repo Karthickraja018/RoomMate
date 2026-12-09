@@ -211,3 +211,7 @@ button:not(:disabled), select, summary { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-delay: 0s !important; transition-duration: .001ms !important; }
 }
+
+/* Placeholder blocks shown while a dashboard page streams in. */
+@keyframes skeleton-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+.skeleton { background: var(--soft); border-radius: .6rem; animation: skeleton-pulse 1.3s ease-in-out infinite; }

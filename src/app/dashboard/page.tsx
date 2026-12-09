@@ -55,28 +55,25 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   }
 
   const householdId = membership.household_id;
-  const [household, people, progress, balances, recent] = await Promise.all([
-    client.from("households").select("name, time_zone").eq("id", householdId).single(),
+  const fmt = zoneFormats(membership.time_zone);
+  const [household, people, progress, balances, recent, today, mine] = await Promise.all([
+    client.from("households").select("name").eq("id", householdId).single(),
     householdMembers(client, householdId),
     client.rpc("household_report", { home: householdId, period: "week" }),
     client.rpc("household_balances", { target_household: householdId }),
     client.from("household_activity").select("id,event_type,created_at,actor_id").eq("household_id", householdId)
       .order("created_at", { ascending: false }).limit(4),
-  ]);
-  if (household.error || progress.error || balances.error || recent.error) throw new Error("Could not load household.");
-  const report = progress.data as HouseholdReport | null;
-  const me = report?.roommates.find((member) => member.id === userId);
-  const net = (balances.data as { member_id: string; net_paise: number }[]).find(({ member_id }) => member_id === userId)?.net_paise ?? 0;
-  const zone = household.data.time_zone;
-  const fmt = zoneFormats(zone);
-  const name = (id: string | null) => (id ? people.find((person) => person.id === id)?.name ?? "Former roommate" : null);
-  const [today, mine] = await Promise.all([
     client.from("tasks").select("id,name,status,due_at,assigned_to,effort_points").eq("household_id", householdId)
       .eq("scheduled_on", fmt.today).neq("status", "cancelled").order("due_at").limit(12),
     client.from("tasks").select("id,name,status,due_at,effort_points").eq("household_id", householdId)
       .eq("assigned_to", userId).in("status", workStatuses).order("due_at").limit(8),
   ]);
+  if (household.error || progress.error || balances.error || recent.error) throw new Error("Could not load household.");
   if (today.error || mine.error) throw new Error("Could not load today's chores.");
+  const report = progress.data as HouseholdReport | null;
+  const me = report?.roommates.find((member) => member.id === userId);
+  const net = (balances.data as { member_id: string; net_paise: number }[]).find(({ member_id }) => member_id === userId)?.net_paise ?? 0;
+  const name = (id: string | null) => (id ? people.find((person) => person.id === id)?.name ?? "Former roommate" : null);
   const now = new Date().getTime();
   const balanceTone = net > 0 ? "tone-ok" : net < 0 ? "tone-bad" : "";
 
