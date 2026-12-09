@@ -20,4 +20,8 @@ RoomMate is a household management app built with Next.js and Supabase for deplo
 4. Deploy the preview and check registration, confirmation, login, household creation, and invitations with separate users. Confirm a user from another household cannot see private data.
 5. Apply the production migrations, then build the tested commit with Vercel’s production environment variables. Stage that production deployment, verify it starts, and promote it to the production domain. Check email confirmation and invitations at the canonical production URL.
 
+Availability, assignments, replacements, and the inbox require migrations `202612090001_availability.sql` and `202612090002_assignments.sql`. The second migration enables a minute-by-minute queue in Supabase Cron. Apply both to the preview project's database before exercising the Vercel preview so scheduled changes affect the preview household data.
+
+For the hosted smoke check, use a test household with an administrator and two roommates. Add chores, compare automatic assignments, and set a roommate unavailable at an assigned chore’s deadline. Confirm the offer opens and only one roommate can claim it. Leave another offer to expire and check assignment or escalation in the inbox.
+
 See [Supabase redirects](https://supabase.com/docs/guides/auth/redirect-urls), [Supabase on Vercel](https://supabase.com/kb/faqs/database/nextjs-on-vercel), [Vercel GitHub deployments](https://vercel.com/docs/git/vercel-for-github), and [Vercel deployment promotion](https://vercel.com/docs/deployments/promoting-a-deployment).

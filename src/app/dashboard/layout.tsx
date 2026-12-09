@@ -19,6 +19,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <nav aria-label="Household navigation" className="flex flex-wrap gap-4 text-sm font-semibold">
               <Link href="/dashboard">Household</Link>
               <Link href="/dashboard/chores">Chores</Link>
+              <Link href="/dashboard/availability">Availability</Link>
+              <Link href="/dashboard/inbox">Inbox</Link>
             </nav>
           )}
           <form action={signOut} className="flex flex-wrap items-center gap-3">
