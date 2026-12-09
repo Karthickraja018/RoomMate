@@ -2,7 +2,8 @@
 
 import { removePushSubscription, savePushSubscription } from "@/app/dashboard/push/actions";
 
-export const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+// Hosting dashboards sometimes keep stray quotes or line breaks when a value is pasted in.
+export const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim().replace(/^["']|["']$/g, "");
 
 export function pushSupported() {
   return typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -12,14 +13,17 @@ export function isApplePhone() {
   return typeof navigator !== "undefined" && /iphone|ipad|ipod/i.test(navigator.userAgent);
 }
 
+export function isBrave() {
+  return typeof navigator !== "undefined" && "brave" in navigator;
+}
+
 function applicationServerKey(key: string) {
   const padded = (key + "=".repeat((4 - (key.length % 4)) % 4)).replaceAll("-", "+").replaceAll("_", "/");
   return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
 }
 
+/** Subscribing needs a worker that is already active, so wait for it instead of trusting a half-installed one. */
 async function registration() {
-  const existing = await navigator.serviceWorker.getRegistration("/");
-  if (existing) return existing;
   await navigator.serviceWorker.register("/sw.js", { scope: "/" });
   return navigator.serviceWorker.ready;
 }
@@ -40,17 +44,27 @@ export async function syncSubscription(subscription: PushSubscription) {
   return !result.error;
 }
 
-export async function enablePush(): Promise<"on" | "denied" | "failed"> {
+export type EnableResult = "on" | "denied" | "failed" | "push-service" | "not-saved";
+
+export async function enablePush(): Promise<EnableResult> {
   if (!pushSupported() || !vapidPublicKey) return "failed";
   const permission = await Notification.requestPermission();
   if (permission !== "granted") return "denied";
+  let subscription: PushSubscription;
   try {
     const worker = await registration();
-    const subscription = (await worker.pushManager.getSubscription())
+    subscription = (await worker.pushManager.getSubscription())
       ?? (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey(vapidPublicKey) }));
-    return (await syncSubscription(subscription)) ? "on" : "failed";
-  } catch {
-    return "failed";
+  } catch (error) {
+    console.error("Push subscription failed", error);
+    // The browser could not reach its push service. Brave ships with that switched off.
+    return (error as Error).name === "AbortError" ? "push-service" : "failed";
+  }
+  try {
+    return (await syncSubscription(subscription)) ? "on" : "not-saved";
+  } catch (error) {
+    console.error("Saving the push subscription failed", error);
+    return "not-saved";
   }
 }
 

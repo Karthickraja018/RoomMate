@@ -3,7 +3,7 @@
 import { Bell, BellOff, Send } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { sendTestPush } from "@/app/dashboard/push/actions";
-import { currentSubscription, detachDevice, enablePush, isApplePhone, pushSupported, syncSubscription, vapidPublicKey } from "@/lib/push-client";
+import { currentSubscription, detachDevice, enablePush, isApplePhone, isBrave, pushSupported, syncSubscription, vapidPublicKey } from "@/lib/push-client";
 
 type Status = "checking" | "unconfigured" | "unsupported" | "denied" | "off" | "on";
 
@@ -50,6 +50,10 @@ export function PushSetup() {
     const result = await enablePush();
     if (result === "denied") setNote({ error: "Notifications are blocked. Allow them for this site in your browser settings, then try again." });
     if (result === "failed") setNote({ error: "Notifications could not be turned on for this device." });
+    if (result === "not-saved") setNote({ error: "This device allowed notifications, but RoomMate could not save it. Please try again in a moment." });
+    if (result === "push-service") setNote({ error: isBrave()
+      ? "Brave blocks push messages by default. Open brave://settings/privacy, turn on “Use Google services for push messaging”, restart Brave, then try again."
+      : "This browser could not reach its push service. Check your connection or browser privacy settings, then try again." });
     if (result === "on") setNote({ message: "Notifications are on for this device." });
     await refresh();
     setBusy(false);
