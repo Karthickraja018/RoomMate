@@ -76,3 +76,40 @@ export async function cancelChore(householdId: string, choreId: string): Promise
   refreshed();
   return { message: "Chore cancelled." };
 }
+
+const assignmentErrors = new Set([
+  "This chore cannot be assigned",
+  "This chore already has an assignee",
+  "No roommate is available for this chore",
+  "This roommate is unavailable for this chore",
+  "This replacement offer is closed",
+  "You are not eligible to take this chore",
+  "The shopper owns this recorded trip",
+]);
+
+export async function assignChore(householdId: string, choreId: string, _: ActionResult, form: FormData): Promise<ActionResult> {
+  const target = z.union([z.literal("automatic"), z.uuid()]).safeParse(form.get("assignee"));
+  if (!target.success) return { error: "Choose a roommate or automatic assignment." };
+  const { client } = await requireIdentity();
+  const { error } = await client.rpc("assign_chore", {
+    target_household: householdId,
+    target_task: choreId,
+    target_member: target.data === "automatic" ? null : target.data,
+  });
+  if (error) return { error: assignmentErrors.has(error.message) ? error.message : "The chore could not be assigned." };
+  refreshed();
+  revalidatePath("/dashboard/inbox");
+  return { message: "Chore assigned." };
+}
+
+export async function claimReplacement(householdId: string, replacementId: string): Promise<ActionResult> {
+  const { client } = await requireIdentity();
+  const { error } = await client.rpc("claim_chore_replacement", {
+    target_household: householdId,
+    target_replacement: replacementId,
+  });
+  if (error) return { error: assignmentErrors.has(error.message) ? error.message : "The replacement could not be accepted." };
+  refreshed();
+  revalidatePath("/dashboard/inbox");
+  return { message: "You took this chore." };
+}

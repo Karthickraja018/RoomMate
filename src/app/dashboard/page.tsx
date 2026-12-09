@@ -1,7 +1,10 @@
 import { House, Settings, UserRound, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
+import { StatGrid } from "@/components/stat-grid";
 import { requireIdentity } from "@/lib/auth";
+import type { HouseholdReport } from "@/lib/contributions";
+import { money } from "@/lib/finance";
 import { getMembership, starterZones } from "@/lib/households";
 import { createHousehold, createInvitation, manageMember, saveSettings, updateName } from "./actions";
 
@@ -61,12 +64,25 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   const isAdmin = membership.role === "admin";
   const householdId = membership.household_id;
-  const [household, roster] = await Promise.all([
+  const [household, roster, progress, balances, recent] = await Promise.all([
     client.from("households").select("name, time_zone, verification_mode, replacement_minutes").eq("id", householdId).single(),
     client.from("household_members").select("user_id, role, active, profiles(display_name)").eq("household_id", householdId).order("joined_at"),
+    client.rpc("household_report", { home: householdId, period: "week" }),
+    client.rpc("household_balances", { target_household: householdId }),
+    client.from("household_activity").select("id,event_type,created_at").eq("household_id", householdId)
+      .order("created_at", { ascending: false }).limit(4),
   ]);
-  if (household.error || roster.error) throw new Error("Could not load household.");
+  if (household.error || roster.error || progress.error || balances.error || recent.error) throw new Error("Could not load household.");
   const activeCount = roster.data.filter((member) => member.active).length;
+  const report = progress.data as HouseholdReport | null;
+  const me = report?.roommates.find((member) => member.id === userId);
+  const net = (balances.data as { member_id: string; net_paise: number }[]).find(({ member_id }) => member_id === userId)?.net_paise ?? 0;
+  const zone = household.data.time_zone;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: zone, dateStyle: "short" }).format(new Date());
+  const timestamp = new Intl.DateTimeFormat("en-IN", { timeZone: zone, dateStyle: "medium", timeStyle: "short" });
+  const chores = await client.from("tasks").select("id,name,status,due_at").eq("household_id", householdId)
+    .eq("scheduled_on", today).neq("status", "cancelled").order("due_at").limit(6);
+  if (chores.error) throw new Error("Could not load today's chores.");
 
   return (
     <>
@@ -77,6 +93,46 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <h1 className="text-4xl font-bold tracking-tight">{household.data.name}</h1>
         </div>
         <span className="rounded-full bg-[var(--soft)] px-3 py-1 text-sm font-semibold text-[var(--accent-dark)]">{activeCount} of 6 active members</span>
+      </div>
+      {report && (
+        <section className="panel mb-4">
+          <h2 className="section-title mb-3">Household overview</h2>
+          <StatGrid stats={[
+            { label: "Pending chores", value: report.counts.pending },
+            { label: "Overdue chores", value: report.counts.overdue },
+            { label: "Need a replacement", value: report.counts.needs_cover },
+            { label: "Your approved chores today", value: me?.today ?? 0 },
+            { label: "Your points this week", value: me?.points ?? 0 },
+            { label: net < 0 ? "You owe" : "Owed to you", value: money(Math.abs(net)) },
+          ]} />
+          <div className="mt-3 flex flex-wrap gap-3 text-sm">
+            <Link className="text-link" href="/dashboard/contributions">Contributions and rankings</Link>
+            <Link className="text-link" href="/dashboard/expenses">Expenses and settlements</Link>
+          </div>
+        </section>
+      )}
+      <div className="mb-4 grid items-start gap-4 md:grid-cols-[1.35fr_1fr]">
+        <section className="panel">
+          <h2 className="section-title mb-3">Today’s chores</h2>
+          {!chores.data.length && <p className="muted text-sm">Nothing scheduled today.</p>}
+          <ul className="divide-y divide-[var(--line)]">{chores.data.map((chore) => (
+            <li className="flex flex-wrap justify-between gap-2 py-2 text-sm" key={chore.id}>
+              <Link className="text-link" href={`/dashboard/chores/${chore.id}`}>{chore.name}</Link>
+              <span className="muted">{chore.status.replaceAll("_", " ")}</span>
+            </li>
+          ))}</ul>
+          <Link className="text-link mt-3 inline-block text-sm" href={`/dashboard/chores?date=${today}`}>View today’s schedule</Link>
+        </section>
+        <section className="panel">
+          <h2 className="section-title mb-3">Recent activity</h2>
+          <ul className="divide-y divide-[var(--line)]">{recent.data.map((entry) => (
+            <li className="flex flex-wrap justify-between gap-2 py-2 text-sm" key={entry.id}>
+              <span>{entry.event_type.replaceAll("_", " ")}</span>
+              <time className="muted" dateTime={entry.created_at}>{timestamp.format(new Date(entry.created_at))}</time>
+            </li>
+          ))}</ul>
+          <Link className="text-link mt-3 inline-block text-sm" href="/dashboard/activity">View activity history</Link>
+        </section>
       </div>
       <div className="grid items-start gap-4 md:grid-cols-[1.35fr_1fr]">
         <section className="panel md:row-span-2">

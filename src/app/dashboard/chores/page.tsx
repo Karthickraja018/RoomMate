@@ -1,10 +1,13 @@
 import { CalendarDays, ListChecks } from "lucide-react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { ActionForm } from "@/components/action-form";
 import { requireIdentity } from "@/lib/auth";
+import type { RoommateAvailability } from "@/lib/availability";
 import { getMembership } from "@/lib/households";
 import { cancelChore, createChore, saveTemplate } from "./actions";
+import { AssignmentControls, type AssignmentEvent, type ReplacementOffer } from "./assignment-controls";
 import { ChoreFields } from "./chore-fields";
 
 export const metadata = { title: "Chores" };
@@ -16,7 +19,7 @@ const statuses = {
 };
 
 export default async function Chores({ searchParams }: { searchParams: Promise<{ status?: string; date?: string }> }) {
-  const { client } = await requireIdentity();
+  const { client, userId } = await requireIdentity();
   const membership = await getMembership();
   if (!membership) redirect("/dashboard");
   const id = membership.household_id;
@@ -25,17 +28,39 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
   const status = filters.status && Object.hasOwn(statuses, filters.status) ? filters.status : undefined;
   const date = z.iso.date().safeParse(filters.date).data;
   let taskQuery = client.from("tasks")
-    .select("id, name, description, category, priority, effort_points, scheduled_on, due_at, status")
+    .select("id, name, description, category, priority, effort_points, scheduled_on, due_at, status, assigned_to")
     .eq("household_id", id);
-  if (status) taskQuery = taskQuery.eq("status", status);
+  const now = new Date();
+  if (status === "overdue") taskQuery = taskQuery.lt("due_at", now.toISOString()).not("status", "in", "(submitted,approved,cancelled)");
+  else if (status) taskQuery = taskQuery.eq("status", status);
   if (date) taskQuery = taskQuery.eq("scheduled_on", date);
-  const [household, tasks, templates] = await Promise.all([
+  const [household, tasks, templates, roommates] = await Promise.all([
     client.from("households").select("time_zone").eq("id", id).single(),
     taskQuery.order("scheduled_on", { ascending: false }).order("due_at").limit(50),
     client.from("task_templates").select("id, name, description, category, priority, effort_points, evidence_required, recurrence, weekday, due_time, starts_on, active")
       .eq("household_id", id).order("name"),
+    client.rpc("household_availability", { target_household: id }),
   ]);
-  if (household.error || tasks.error || templates.error) throw new Error("Could not load chores.");
+  if (household.error || tasks.error || templates.error || roommates.error) throw new Error("Could not load chores.");
+  const needingCover = tasks.data.filter((task) => task.status === "available" || task.status === "escalated");
+  const offers = new Map<string, ReplacementOffer>();
+  const history = new Map<string, AssignmentEvent[]>();
+  const [offerResult, historyResult] = await Promise.all([
+    needingCover.length > 0 ? client.from("chore_replacements")
+      .select("id, task_id, status, expires_at, previous_assignee").eq("household_id", id)
+      .in("task_id", needingCover.map((task) => task.id)).in("status", ["open", "escalated"]) : null,
+    tasks.data.length > 0 ? client.from("chore_assignments")
+      .select("id, task_id, assignee_id, method, assigned_at").eq("household_id", id)
+      .in("task_id", tasks.data.map((task) => task.id)).order("id", { ascending: false }).limit(250) : null,
+  ]);
+  if (offerResult?.error || historyResult?.error) throw new Error("Could not load chore assignments.");
+  offerResult?.data?.forEach((offer) => offers.set(offer.task_id, offer));
+  for (const entry of historyResult?.data ?? []) {
+    const events = history.get(entry.task_id) ?? [];
+    if (events.length < 6) events.push(entry);
+    history.set(entry.task_id, events);
+  }
+  const roster = roommates.data as RoommateAvailability[];
   const zone = household.data.time_zone;
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: zone, dateStyle: "short" }).format(new Date());
   const deadline = new Intl.DateTimeFormat("en-IN", { timeZone: zone, dateStyle: "medium", timeStyle: "short" });
@@ -61,16 +86,31 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
           {tasks.data.length === 0 && <p className="muted py-4 text-sm">No chores match this view.</p>}
           <ul className="divide-y divide-[var(--line)]">
             {tasks.data.map((task) => (
-              <li className="py-4" key={task.id}>
+              <li id={`chore-${task.id}`} className="scroll-mt-4 py-4" key={task.id}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <h3 className="font-bold">{task.name}</h3>
+                    <h3 className="font-bold"><Link className="hover:underline" href={`/dashboard/chores/${task.id}`}>{task.name}</Link></h3>
                     <p className="muted text-sm">{task.category} · {task.effort_points} points · {task.priority} priority</p>
                   </div>
-                  <span className="rounded-full bg-[var(--soft)] px-3 py-1 text-xs font-semibold text-[var(--accent-dark)]">{statuses[task.status as keyof typeof statuses]}</span>
+                  <span className="rounded-full bg-[var(--soft)] px-3 py-1 text-xs font-semibold text-[var(--accent-dark)]">
+                    {statuses[task.status as keyof typeof statuses]}
+                    {Date.parse(task.due_at) < now.getTime() && !["submitted", "approved", "cancelled", "overdue"].includes(task.status) && " · Overdue"}
+                  </span>
                 </div>
                 {task.description && <p className="mt-2 text-sm">{task.description}</p>}
                 <p className="muted mt-2 text-sm">Due {deadline.format(new Date(task.due_at))}</p>
+                <AssignmentControls
+                  householdId={id}
+                  choreId={task.id}
+                  assigneeId={task.assigned_to}
+                  roster={roster}
+                  viewerId={userId}
+                  administrator={admin && !["cancelled", "approved", "submitted"].includes(task.status)}
+                  offer={offers.get(task.id)}
+                  history={history.get(task.id) ?? []}
+                  deadline={deadline}
+                  checkedAt={now.getTime()}
+                />
                 {admin && !["cancelled", "approved", "submitted"].includes(task.status) && (
                   <details className="mt-2 text-sm">
                     <summary className="text-link cursor-pointer">Cancel this chore</summary>
