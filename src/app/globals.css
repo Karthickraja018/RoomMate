@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #222139;
+  --muted: #5e5b72;
+  --line: #e8e4f0;
+  --surface: #ffffff;
+  --canvas: #f8f7fc;
+  --accent: #5a37c8;
+  --accent-dark: #4824ad;
+  --soft: #eee8ff;
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+button, a, input, select, textarea { outline-offset: 4px; }
+button:not(:disabled), select { cursor: pointer; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+@layer components {
+  .wrap { width: min(1120px, calc(100% - 2rem)); margin-inline: auto; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 1.25rem; padding: 1.5rem; }
+  .muted { color: var(--muted); }
+  .wordmark { display: inline-flex; align-items: center; gap: .65rem; font-size: 1.18rem; font-weight: 800; letter-spacing: -.04em; }
+  .brand-icon { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; color: white; background: var(--accent); border-radius: .7rem; }
+  .button { display: inline-flex; min-height: 2.7rem; align-items: center; justify-content: center; gap: .5rem; border: 1px solid transparent; border-radius: .7rem; padding: .6rem 1rem; background: var(--accent); color: white; font-weight: 650; font-size: .92rem; }
+  .button:hover { background: var(--accent-dark); }
+  .button:disabled { opacity: .65; }
+  .button-secondary { background: white; color: var(--ink); border-color: var(--line); }
+  .button-secondary:hover { background: var(--soft); color: var(--ink); }
+  .text-link { color: var(--accent-dark); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+  .field { display: grid; gap: .35rem; font-weight: 600; font-size: .9rem; }
+  .field :is(input, select, textarea) { width: 100%; border: 1px solid #cec9db; border-radius: .6rem; padding: .65rem .75rem; background: white; color: var(--ink); font-weight: 400; }
+  .feedback { border-radius: .6rem; padding: .7rem .8rem; background: var(--soft); font-size: .9rem; overflow-wrap: anywhere; }
+  .feedback-error { background: #fff0f1; color: #8d2234; }
+  .section-title { font-size: 1.25rem; font-weight: 750; letter-spacing: -.025em; }
+}
+
+.landing {
+  background: radial-gradient(ellipse at 80% 15%, #e9e0ff 0%, transparent 44%), var(--canvas);
+}
+
+.preview {
+  background: #ece4ff;
+  background-image: radial-gradient(#b5a1e0 1px, transparent 1px);
+  background-size: 17px 17px;
+}

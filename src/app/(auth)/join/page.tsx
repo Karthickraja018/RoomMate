@@ -1,0 +1,28 @@
+import { redirect } from "next/navigation";
+import Link from "next/link";
+import { ActionForm } from "@/components/action-form";
+import { getIdentity, inviteCode, loginLink } from "@/lib/auth";
+import { joinHousehold } from "@/app/dashboard/actions";
+
+export const metadata = { title: "Join a household", referrer: "no-referrer" as const };
+
+export default async function Join({ searchParams }: { searchParams: Promise<{ invite?: string }> }) {
+  const query = await searchParams;
+  const code = inviteCode.safeParse(query.invite).data;
+  if (query.invite && !code) {
+    return <><h1 className="section-title">Invalid invitation</h1><p className="muted mt-2">Ask your household administrator for a new invite.</p></>;
+  }
+  if (!(await getIdentity())) redirect(loginLink(code));
+
+  return (
+    <>
+      <h1 className="mb-4 text-3xl font-bold tracking-tight">Join a household</h1>
+      <ActionForm action={joinHousehold} label="Join household">
+        {code
+          ? <><input name="invite" type="hidden" value={code} /><p className="muted">Accept this invitation to join your roommates.</p></>
+          : <label className="field">Invitation code<input name="invite" required maxLength={32} /></label>}
+      </ActionForm>
+      <Link href="/dashboard" className="text-link mt-5 inline-block">Back to dashboard</Link>
+    </>
+  );
+}
