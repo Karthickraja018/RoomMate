@@ -30,9 +30,11 @@ export function BillFields({ bill, members, viewer, categories = expenseCategori
       </label>
       <fieldset className="fieldset">
         <legend>Shared by</legend>
+        <label className="check"><input type="checkbox" name="everyone" defaultChecked={bill ? bill.member_ids.length === 0 : true} /> Everyone in the household, including people who join later</label>
+        <p className="hint">Untick this to choose specific people below.</p>
         {people.map((person) => (
           <label className="check" key={person.id}>
-            <input type="checkbox" name="member" value={person.id} defaultChecked={bill ? bill.member_ids.includes(person.id) : true} /> {person.name}
+            <input type="checkbox" name="member" value={person.id} defaultChecked={bill ? bill.member_ids.includes(person.id) : false} /> {person.name}
           </label>
         ))}
       </fieldset>

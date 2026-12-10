@@ -7,7 +7,7 @@ import { Avatar } from "@/components/avatar";
 import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { getMembership } from "@/lib/households";
-import { createInvitation, manageMember, saveSettings, updateName } from "../actions";
+import { createInvitation, createShareLink, manageMember, saveSettings, updateName } from "../actions";
 import { TimeZone } from "../time-zone-field";
 
 export const metadata = { title: "Household" };
@@ -36,13 +36,21 @@ export default async function HouseholdPage() {
               <h2 className="section-title">Roommates</h2>
               {isAdmin && activeCount < 6 && (
                 <Modal label="Invite" title="Invite a roommate" small icon={<UserPlus size={16} aria-hidden="true" />}>
-                  <ActionForm action={createInvitation.bind(null, householdId)} label="Send invitation">
-                    <label className="field">
-                      Roommate’s email address
-                      <input type="email" name="email" autoComplete="off" maxLength={254} required placeholder="name@example.com" />
-                    </label>
-                    <p className="hint">They get a link that works once and expires in seven days.</p>
+                  <ActionForm action={createShareLink.bind(null, householdId)} label="Get an invitation link">
+                    <p className="hint">Make a link and send it on WhatsApp or any chat app. No email needed.</p>
                   </ActionForm>
+                  <details className="disclosure disclosure-quiet mt-3">
+                    <summary>Or send it by email</summary>
+                    <div className="disclosure-body">
+                      <ActionForm action={createInvitation.bind(null, householdId)} label="Send invitation" secondary>
+                        <label className="field">
+                          Roommate’s email address
+                          <input type="email" name="email" autoComplete="off" maxLength={254} required placeholder="name@example.com" />
+                        </label>
+                        <p className="hint">They get a link that works once and expires in seven days.</p>
+                      </ActionForm>
+                    </div>
+                  </details>
                 </Modal>
               )}
             </div>

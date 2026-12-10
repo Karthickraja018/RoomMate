@@ -13,6 +13,7 @@ import { zoneFormats } from "@/lib/format";
 import { money } from "@/lib/finance";
 import { getMembership } from "@/lib/households";
 import { createHousehold } from "./actions";
+import { SetupPanel } from "./setup-panel";
 import { TimeZone } from "./time-zone-field";
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
@@ -70,6 +71,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   ]);
   if (household.error || progress.error || balances.error || recent.error) throw new Error("Could not load household.");
   if (today.error || mine.error) throw new Error("Could not load today's chores.");
+  const isAdmin = membership.role === "admin";
+  const setup = isAdmin
+    ? await Promise.all([
+        client.from("household_members").select("user_id", { count: "exact", head: true }).eq("household_id", householdId).eq("active", true),
+        client.from("task_templates").select("id", { count: "exact", head: true }).eq("household_id", householdId),
+        client.from("recurring_bills").select("id", { count: "exact", head: true }).eq("household_id", householdId),
+      ])
+    : null;
   const report = progress.data as HouseholdReport | null;
   const me = report?.roommates.find((member) => member.id === userId);
   const net = (balances.data as { member_id: string; net_paise: number }[]).find(({ member_id }) => member_id === userId)?.net_paise ?? 0;
@@ -86,6 +95,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <p className="page-sub">{fmt.heading} · {household.data.name}</p>
         </div>
       </header>
+      {setup && !setup.some((result) => result.error) && (
+        <SetupPanel householdId={householdId} members={setup[0].count ?? 0} chores={setup[1].count ?? 0} bills={setup[2].count ?? 0} />
+      )}
       <div className="mb-5 grid grid-cols-2 gap-3 sm:max-w-md">
         <Link href="/dashboard/groceries?add=1" className="button"><ShoppingBasket size={18} aria-hidden="true" />Add grocery</Link>
         <Link href="/dashboard/expenses?add=1" className="button button-secondary"><Wallet size={18} aria-hidden="true" />Add expense</Link>

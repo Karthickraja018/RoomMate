@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, MessageCircle } from "lucide-react";
 import { useActionState, useContext, useEffect, useState, type ReactNode } from "react";
 import { ModalContext, TOAST_EVENT } from "@/components/modal";
 import type { ActionResult } from "@/lib/action-result";
@@ -28,6 +28,11 @@ function CopyLink({ link }: { link: string }) {
       }}>
         {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}{copied ? "Copied" : "Copy link"}
       </button>
+      <a className="button button-small justify-self-start" target="_blank" rel="noreferrer"
+        href={`https://wa.me/?text=${encodeURIComponent(`Join our flat on RoomMate: ${link}`)}`}>
+        <MessageCircle size={16} aria-hidden="true" />Share on WhatsApp
+      </a>
+      <p className="hint">The link works once and expires in seven days.</p>
     </div>
   );
 }

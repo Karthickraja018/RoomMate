@@ -143,7 +143,8 @@ export async function saveBill(home: string, id: string | null, _: ActionResult,
       name: z.string().trim().min(2).max(100), category: z.string().trim().min(2).max(60),
       payer: z.uuid(), day: z.coerce.number().int().min(1).max(28),
     }).safeParse(Object.fromEntries(form));
-    const members = z.array(z.uuid()).min(1).max(6).safeParse(form.getAll("member"));
+    const everyone = form.get("everyone") === "on";
+    const members = z.array(z.uuid()).min(everyone ? 0 : 1).max(6).safeParse(everyone ? [] : form.getAll("member"));
     const raw = String(form.get("amount") ?? "").trim();
     const amount = raw === "" ? null : decimalUnits(raw);
     if (!input.success || !members.success || (raw !== "" && !amount)) return { error: "Check the bill name, amount, due day and who shares it." };

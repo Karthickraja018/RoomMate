@@ -67,3 +67,14 @@ Administrators can add **Monthly bills** (rent, wifi, electricity) with a due da
 ## Weekly summary
 
 Every Sunday from 9am in the household’s time zone, each roommate gets one personal notification: what they owe or are owed, how many chores they finished and have coming up, and any bills due in the next week. It also appears in the inbox. The summary is written by the database when it is created, so it needs no extra setup beyond applying `202612100008_weekly_summary.sql`.
+
+## Two-minute setup
+
+New administrators see a "Set up your home" checklist on the dashboard until three steps are done: invite a roommate, add chores, add bills.
+
+- **Invite by link.** `createShareLink` makes a one-use invitation link (valid seven days) with no email service. The link box has a "Share on WhatsApp" button.
+- **Starter chores.** Common recurring chores (dishes, trash, cooking, groceries, cleaning), turns shared out automatically. Defined in `src/lib/starter-kit.ts`.
+- **Starter bills.** Rent, electricity, wifi, water and gas, paid by the administrator and shared by everyone.
+- A bill shared by "everyone" (empty member list, migration `202612100009`) also covers roommates who join later.
+
+Apply migration `202612100009_bills_for_everyone.sql` after `…0007` and `…0008`.

@@ -206,7 +206,7 @@ export default async function Expenses({ searchParams }: { searchParams: Promise
                   <span className="grow">
                     <span className="row-title block">{bill.name}{!bill.active && " (paused)"}</span>
                     <span className="row-meta block">
-                      {bill.amount_paise ? money(bill.amount_paise) : "Amount changes each month"} · due on day {bill.due_day} · {name(bill.payer_id)} pays · shared by {bill.member_ids.length}
+                      {bill.amount_paise ? money(bill.amount_paise) : "Amount changes each month"} · due on day {bill.due_day} · {name(bill.payer_id)} pays · {bill.member_ids.length === 0 ? "shared by everyone" : `shared by ${bill.member_ids.length}`}
                     </span>
                   </span>
                   {admin && (

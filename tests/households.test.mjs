@@ -696,3 +696,15 @@ test("every Sunday morning each roommate gets one personal summary", async (t) =
   assert.equal(await message(newcomer), "You are owed ₹20,000. 0 chores done this week, 0 coming up. Due soon: Wifi.");
   assert.match(await message(memberFour), /^You owe ₹10,000\./);
 });
+
+test("a bill shared by everyone also covers roommates who join afterwards", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer]);
+  const [{ id: bill }] = await asUser(sql, admin, "select public.save_recurring_bill($1, null, 'Rent', 'Rent', 3000000, $2, 15, '{}'::uuid[], true) as id", [home, admin]);
+  await sql.exec("update public.recurring_bills set last_expense_period = null, last_notice_period = null");
+  await join(sql, memberFour, await invite(sql, admin, home));
+  const now = new Date();
+  await sql.query("select private.run_recurring_bills($1)", [new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 15, 6)).toISOString()]);
+  const shares = await sql.query("select count(*)::int as people, min(share_paise)::int as each from public.expense_shares");
+  assert.deepEqual(shares.rows, [{ people: 3, each: 1000000 }], "the late joiner pays a share too");
+  assert.ok(bill);
+});
