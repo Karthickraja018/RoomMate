@@ -8,9 +8,9 @@ import { Avatar } from "@/components/avatar";
 import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { householdMembers } from "@/lib/dashboard-data";
-import { categorySuggestions, money, simplifyBalances } from "@/lib/finance";
+import { amountInput, categorySuggestions, money, simplifyBalances } from "@/lib/finance";
 import { getMembership } from "@/lib/households";
-import { markPaid, resolveSettlement, saveExpense, saveExpenseCategory } from "./actions";
+import { markPaid, markPaidAmount, resolveSettlement, saveExpense, saveExpenseCategory } from "./actions";
 import { ExpenseFields } from "./expense-fields";
 
 export const metadata = { title: "Expenses" };
@@ -40,11 +40,24 @@ export default async function Expenses({ searchParams }: { searchParams: Promise
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: household.data.time_zone, dateStyle: "short" }).format(new Date());
   const expenseId = randomUUID();
   // One id per suggested payment, so tapping Paid twice records it once.
-  const paymentIds = new Map(suggestions.map((entry) => [`${entry.sender}-${entry.receiver}`, randomUUID()]));
-  const paidButton = (entry: { sender: string; receiver: string; amount: number }) => (
-    <ActionForm action={markPaid.bind(null, home, paymentIds.get(`${entry.sender}-${entry.receiver}`)!, entry.sender, entry.receiver, entry.amount)}
-      label="Paid" small toast>{null}</ActionForm>
-  );
+  const paymentIds = new Map(suggestions.map((entry) => [`${entry.sender}-${entry.receiver}`, { paid: randomUUID(), other: randomUUID() }]));
+  const paidButton = (entry: { sender: string; receiver: string; amount: number }) => {
+    const ids = paymentIds.get(`${entry.sender}-${entry.receiver}`)!;
+    return (
+      <div className="flex shrink-0 items-center gap-3">
+        <Modal label="Other amount" title="Pay a different amount" kind="link">
+          <ActionForm action={markPaidAmount.bind(null, home, ids.other, entry.sender, entry.receiver)} label="Record payment">
+            <p className="text-sm"><strong>{name(entry.sender)}</strong> pays <strong>{name(entry.receiver)}</strong>. The suggested amount is {money(entry.amount)}.</p>
+            <label className="field">Amount paid in ₹
+              <input name="amount" type="number" inputMode="decimal" step="0.01" min="0.01" max={amountInput(entry.amount)} required defaultValue={amountInput(entry.amount)} />
+            </label>
+            <p className="hint">Use this when only part was paid. The rest stays on the balance.</p>
+          </ActionForm>
+        </Modal>
+        <ActionForm action={markPaid.bind(null, home, ids.paid, entry.sender, entry.receiver, entry.amount)} label="Paid" small toast>{null}</ActionForm>
+      </div>
+    );
+  };
 
   const mine = balances.find((balance) => balance.member_id === userId)?.net_paise ?? 0;
   const mineToPay = suggestions.filter((entry) => entry.sender === userId);
