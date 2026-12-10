@@ -43,7 +43,23 @@ export async function saveExpense(home: string, id: string, revision: number | n
   return result(error, revision ? "Expense updated." : "Expense recorded.");
 }
 
+/** Turns an unexpected failure into a message inside the form, so one bad save never takes the whole page down. */
+async function guarded(work: () => Promise<ActionResult>): Promise<ActionResult> {
+  try {
+    return await work();
+  } catch (error) {
+    // Next.js uses thrown values for redirects and not-found, which must keep working.
+    if (typeof error === "object" && error !== null && "digest" in error) throw error;
+    console.error("Finance action failed", error);
+    return { error: "Could not save the payment. Please try again in a moment." };
+  }
+}
+
 export async function recordSettlement(home: string, id: string, _: ActionResult, form: FormData) {
+  return guarded(() => recordSettlementUnsafe(home, id, form));
+}
+
+async function recordSettlementUnsafe(home: string, id: string, form: FormData): Promise<ActionResult> {
   const parsed = z.object({ sender: z.uuid(), receiver: z.uuid(), state: z.enum(["request", "paid"]) })
     .safeParse(Object.fromEntries(form));
   const amount = decimalUnits(form.get("amount"));
@@ -57,9 +73,11 @@ export async function recordSettlement(home: string, id: string, _: ActionResult
 }
 
 export async function resolveSettlement(home: string, id: string, paid: boolean) {
-  const { client } = await requireIdentity();
-  const { error } = await client.rpc("resolve_settlement", { target_household: home, target_settlement: id, paid });
-  return result(error, paid ? "Payment recorded." : "Request cancelled.");
+  return guarded(async () => {
+    const { client } = await requireIdentity();
+    const { error } = await client.rpc("resolve_settlement", { target_household: home, target_settlement: id, paid });
+    return result(error, paid ? "Payment recorded." : "Request cancelled.");
+  });
 }
 
 export async function saveExpenseCategory(home: string, _: ActionResult, form: FormData) {
