@@ -42,6 +42,12 @@ export const tamil: Record<string, string> = {
   grocery_purchased: "லிஸ்ட் ரெடி, சாமானும் ரெடி!",
 };
 
+/** Money and board updates carry their own plain message, so the playful line is left off them. */
+export const plainEvents = new Set([
+  "expense_added", "settlement_requested", "settled", "settlement_reminder", "payment_sent", "payment_declined",
+  "bill_upcoming", "bill_due", "weekly_summary", "notice_posted",
+]);
+
 export function linkedRecord(type: string, record: string | null, task: string | null) {
   if (record && type === "expense_added") return { href: `/dashboard/expenses/${record}`, label: "View expense" };
   if (record && (["settlement_requested", "settled", "settlement_reminder", "payment_sent", "payment_declined"].includes(type))) {
@@ -61,6 +67,6 @@ export function linkedRecord(type: string, record: string | null, task: string |
 
 /** The text for one notification, shared by the inbox and by notifications outside the app. */
 export function noticeContent(event: string, tone: NoticePreferences["tone"], detail?: string | null) {
-  const lines = [detail, tone === "plain" ? null : tamil[event] ?? "நம்ம வீட்டுச் செய்தி!"].filter(Boolean);
+  const lines = [detail, tone === "plain" || plainEvents.has(event) ? null : tamil[event] ?? "நம்ம வீட்டுச் செய்தி!"].filter(Boolean);
   return { title: titles[event] ?? "Chore update", body: lines.join(" · ") };
 }

@@ -6,7 +6,7 @@ import { PageHead } from "@/components/page-head";
 import { PushSetup } from "@/components/push-settings";
 import { requireIdentity } from "@/lib/auth";
 import { getMembership } from "@/lib/households";
-import { linkedRecord, tamil, titles } from "@/lib/notice-text";
+import { linkedRecord, plainEvents, tamil, titles } from "@/lib/notice-text";
 import { defaultNoticePreferences, type NoticePreferences } from "@/lib/notification-preferences";
 import { readInbox, saveNoticePreferences } from "./actions";
 
@@ -51,7 +51,7 @@ export default async function InboxPage() {
                       <h2 className={`text-base leading-snug ${note.read_at ? "font-medium" : "font-bold"}`} style={{ fontFamily: "var(--font-body), 'Nirmala UI', system-ui, sans-serif" }}>
                         {note.read_at ? "" : <span className="sr-only">Unread: </span>}{titles[note.event_type] ?? "Chore update"}
                       </h2>
-                      {prefs.tone !== "plain" && (
+                      {prefs.tone !== "plain" && !plainEvents.has(note.event_type) && (
                         <p lang="ta" className={prefs.tone === "bold" ? "chip chip-warn my-1" : "my-0.5 text-sm"} style={prefs.tone === "bold" ? { whiteSpace: "normal" } : { color: "var(--leaf)" }}>
                           {prefs.tone === "bold" && <Sparkles aria-hidden="true" size={14} />}
                           {tamil[note.event_type] ?? "நம்ம வீட்டுச் செய்தி!"}

@@ -742,3 +742,27 @@ test("the notice board: notes, polls with one changeable vote each, and who may 
   const left = await sql.query("select (select count(*) from public.poll_options)::int as options, (select count(*) from public.poll_votes)::int as votes, (select count(*) from public.notices)::int as notices");
   assert.deepEqual(left.rows, [{ options: 0, votes: 0, notices: 1 }], "deleting a poll removes its options and votes");
 });
+
+test("money notifications reach only the people involved, with their own amounts", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer, memberFour]);
+  const expense = randomUUID();
+  const split = JSON.stringify([admin, newcomer].map((member_id) => ({ member_id, basis: 1 })));
+  await asUser(sql, admin, "select public.save_household_expense($1, $2, null, 'Electricity', 'Utilities', 120000, $3, current_date, 'equal', $4::jsonb, null)", [home, expense, admin, split]);
+  const told = await sql.query("select recipient_id, message from public.chore_notifications where event_type = 'expense_added' and record_id = $1", [expense]);
+  assert.deepEqual(told.rows, [{ recipient_id: newcomer, message: "Roommate 1 paid ₹1,200 for Electricity. Your share: ₹600." }],
+    "memberFour is not in the split, so they are not told");
+
+  // Someone else adds an expense that the admin paid: the payer hears how much is owed back.
+  const second = randomUUID();
+  await asUser(sql, newcomer, "select public.save_household_expense($1, $2, null, 'Gas', 'Utilities', 90000, $3, current_date, 'equal', $4::jsonb, null)", [home, second, admin, split]);
+  const payerNote = await sql.query("select message from public.chore_notifications where record_id = $1 and recipient_id = $2", [second, admin]);
+  assert.match(payerNote.rows[0].message, /Roommate 3 added Gas \(₹900\), paid by you\. You are owed ₹450\./);
+
+  const payment = randomUUID();
+  await asUser(sql, newcomer, "select public.report_payment($1, $2, $3, $4, 15000)", [home, payment, newcomer, admin]);
+  const sent = await sql.query("select recipient_id, message from public.chore_notifications where event_type = 'payment_sent'");
+  assert.deepEqual(sent.rows, [{ recipient_id: admin, message: "Roommate 3 says they paid you ₹150. Please confirm." }]);
+  await asUser(sql, admin, "select public.confirm_payment($1, $2, true)", [home, payment]);
+  const confirmed = await sql.query("select recipient_id, message from public.chore_notifications where event_type = 'settled'");
+  assert.deepEqual(confirmed.rows, [{ recipient_id: newcomer, message: "Roommate 1 confirmed your ₹150 payment." }]);
+});
