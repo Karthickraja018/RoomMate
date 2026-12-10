@@ -30,6 +30,7 @@ export const titles: Record<string, string> = {
   bill_due: "A bill is due. Add the amount",
   weekly_summary: "Your week at home",
   notice_posted: "New on the notice board",
+  payment_cancelled: "A payment was cancelled",
   grocery_list_shared: "Groceries needed for a meal",
 };
 
@@ -45,12 +46,12 @@ export const tamil: Record<string, string> = {
 /** Money and board updates carry their own plain message, so the playful line is left off them. */
 export const plainEvents = new Set([
   "expense_added", "settlement_requested", "settled", "settlement_reminder", "payment_sent", "payment_declined",
-  "bill_upcoming", "bill_due", "weekly_summary", "notice_posted",
+  "bill_upcoming", "bill_due", "weekly_summary", "notice_posted", "payment_cancelled",
 ]);
 
 export function linkedRecord(type: string, record: string | null, task: string | null) {
   if (record && type === "expense_added") return { href: `/dashboard/expenses/${record}`, label: "View expense" };
-  if (record && (["settlement_requested", "settled", "settlement_reminder", "payment_sent", "payment_declined"].includes(type))) {
+  if (record && (["settlement_requested", "settled", "settlement_reminder", "payment_sent", "payment_declined", "payment_cancelled"].includes(type))) {
     return { href: `/dashboard/expenses#settlement-${record}`, label: "View payment" };
   }
   if (record && type === "grocery_purchased") return { href: `/dashboard/groceries?state=purchased#trip-${record}`, label: "View shopping trip" };

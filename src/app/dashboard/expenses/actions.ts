@@ -14,6 +14,7 @@ const errors = new Set([
   "The payment exceeds the outstanding payable or receivable balance", "This settlement request is closed",
   "A payment to this roommate is already waiting for confirmation", "This payment is no longer waiting for confirmation",
   "Only the person receiving the payment can confirm it", "Only the person paying can report this payment",
+  "This payment is already closed", "Only a participant or administrator can cancel this payment",
   "Choose the roommates who share this bill and who pays it", "Choose a due day between 1 and 28", "This recurring bill no longer exists",
 ]);
 
@@ -107,6 +108,14 @@ export async function resolveSettlement(home: string, id: string, paid: boolean)
     const { client } = await requireIdentity();
     const { error } = await client.rpc("resolve_settlement", { target_household: home, target_settlement: id, paid });
     return result(error, paid ? "Payment recorded." : "Request cancelled.");
+  });
+}
+
+export async function cancelPayment(home: string, id: string) {
+  return guarded(async () => {
+    const { client } = await requireIdentity();
+    const { error } = await client.rpc("cancel_payment", { target_household: home, target_settlement: id });
+    return result(error, "Payment cancelled. The other person has been told.");
   });
 }
 

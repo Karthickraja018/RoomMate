@@ -10,7 +10,7 @@ import { requireIdentity } from "@/lib/auth";
 import { householdMembers } from "@/lib/dashboard-data";
 import { amountInput, categorySuggestions, money, simplifyBalances, upiLink } from "@/lib/finance";
 import { getMembership } from "@/lib/households";
-import { confirmPayment, deleteBill, markPaid, markPaidAmount, resolveSettlement, saveBill, saveExpense, saveExpenseCategory, saveUpiId } from "./actions";
+import { confirmPayment, deleteBill, markPaid, markPaidAmount, cancelPayment, resolveSettlement, saveBill, saveExpense, saveExpenseCategory, saveUpiId } from "./actions";
 import { BillFields, type Bill } from "./bill-fields";
 import { ExpenseFields } from "./expense-fields";
 
@@ -237,10 +237,10 @@ export default async function Expenses({ searchParams }: { searchParams: Promise
                   </div>
                   {entry.state === "sent" && (entry.receiver_id === userId || admin) && <div className="mt-2">{confirmButtons(entry)}</div>}
                   {entry.state === "requested" && (admin || [entry.sender_id, entry.receiver_id, entry.recorded_by].includes(userId)) && (
-                    <div className="mt-2 grid grid-cols-2 gap-2">
-                      <ActionForm action={resolveSettlement.bind(null, home, entry.id, true)} label="Mark as paid" small>{null}</ActionForm>
-                      <ActionForm action={resolveSettlement.bind(null, home, entry.id, false)} label="Cancel request" secondary small>{null}</ActionForm>
-                    </div>
+                    <div className="mt-2"><ActionForm action={resolveSettlement.bind(null, home, entry.id, true)} label="Mark as paid" small toast>{null}</ActionForm></div>
+                  )}
+                  {["requested", "sent"].includes(entry.state) && (admin || [entry.sender_id, entry.receiver_id, entry.recorded_by].includes(userId)) && (
+                    <div className="mt-2"><ActionForm action={cancelPayment.bind(null, home, entry.id)} label="Cancel this payment" secondary small toast>{null}</ActionForm></div>
                   )}
                 </li>
               ))}

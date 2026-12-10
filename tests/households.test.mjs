@@ -766,3 +766,22 @@ test("money notifications reach only the people involved, with their own amounts
   const confirmed = await sql.query("select recipient_id, message from public.chore_notifications where event_type = 'settled'");
   assert.deepEqual(confirmed.rows, [{ recipient_id: newcomer, message: "Roommate 1 confirmed your ₹150 payment." }]);
 });
+
+test("an open payment can be cancelled by either person, which tells the other and stops reminders", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer, memberFour]);
+  const split = JSON.stringify([admin, newcomer].map((member_id) => ({ member_id, basis: 1 })));
+  await asUser(sql, admin, "select public.save_household_expense($1, $2, null, 'Rent', 'Rent', 2000, $3, current_date, 'equal', $4::jsonb, null)", [home, randomUUID(), newcomer, split]);
+  const payment = randomUUID();
+  await asUser(sql, admin, "select public.report_payment($1, $2, $3, $4, 500)", [home, payment, admin, newcomer]);
+  await assert.rejects(asUser(sql, memberFour, "select public.cancel_payment($1, $2)", [home, payment]), /Only a participant or administrator/);
+  await asUser(sql, admin, "select public.cancel_payment($1, $2)", [home, payment]);
+  const told = await sql.query("select recipient_id, message from public.chore_notifications where event_type = 'payment_cancelled'");
+  assert.equal(told.rows.length, 1);
+  assert.equal(told.rows[0].recipient_id, newcomer);
+  assert.match(told.rows[0].message, /cancelled the ₹5 payment/);
+  assert.equal((await sql.query("select state from public.settlements where id = $1", [payment])).rows[0].state, "cancelled");
+  await assert.rejects(asUser(sql, admin, "select public.cancel_payment($1, $2)", [home, payment]), /already closed/);
+  await sql.exec("update public.settlements set created_at = now() - interval '2 days'");
+  await sql.exec("select private.send_payment_reminders()");
+  assert.equal((await sql.query("select count(*)::int as n from public.chore_notifications where event_type = 'settlement_reminder'")).rows[0].n, 0, "no reminder for a cancelled payment");
+});
