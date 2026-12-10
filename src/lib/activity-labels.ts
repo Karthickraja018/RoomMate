@@ -10,7 +10,7 @@ export const activityLabels: Record<string, string> = {
   chore_swap_withdrawn: "Withdrew a swap", chore_swap_closed: "Closed a swap",
   chore_progress_updated: "Updated chore progress", chore_submitted: "Submitted a chore for review",
   chore_reviewed: "Voted on a completion review", grocery_added: "Added a grocery item", grocery_removed: "Removed a grocery item",
-  grocery_updated: "Updated a grocery item", grocery_chore_requested: "Requested a shopper", grocery_purchased: "Recorded a shopping trip",
+  grocery_updated: "Updated a grocery item", grocery_chore_requested: "Requested a shopper", grocery_list_shared: "Listed groceries for a meal", grocery_purchased: "Recorded a shopping trip",
   expense_created: "Recorded an expense", expense_updated: "Edited an expense",
   expense_category_updated: "Updated expense category suggestions",
   settlement_requested: "Requested a payment", settlement_cancelled: "Cancelled a payment request", settled: "Recorded a payment",

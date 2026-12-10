@@ -24,6 +24,7 @@ export const titles: Record<string, string> = {
   settlement_requested: "A roommate requested a payment",
   settled: "A payment was recorded",
   settlement_reminder: "A payment request is waiting for you",
+  grocery_list_shared: "Groceries needed for a meal",
 };
 
 export const tamil: Record<string, string> = {
@@ -42,6 +43,7 @@ export function linkedRecord(type: string, record: string | null, task: string |
   }
   if (record && type === "grocery_purchased") return { href: `/dashboard/groceries?state=purchased#trip-${record}`, label: "View shopping trip" };
   if (record && type === "grocery_added") return { href: `/dashboard/groceries#item-${record}`, label: "View shopping list" };
+  if (type === "grocery_list_shared") return { href: "/dashboard/groceries", label: "View shopping list" };
   if (type === "grocery_requested" || type === "grocery_assigned") return { href: "/dashboard/groceries", label: "View shopping responsibility" };
   if (type === "availability_changed") return { href: "/dashboard/availability", label: "View availability" };
   return task ? { href: `/dashboard/chores/${task}`, label: "View chore" } : null;

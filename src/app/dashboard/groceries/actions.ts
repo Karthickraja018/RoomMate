@@ -13,7 +13,8 @@ const errors = new Set([
   "This household already has an open shopping chore", "You are unavailable for this chore",
   "This shopping chore is no longer available to you", "Only the assigned shopper can record this trip",
   "This trip has already been recorded", "Choose pending items with actual quantities and prices",
-  "Enter a valid positive shopping total", "Percentages must add up to 100%", "Custom shares must add up to the expense total",
+  "Enter a valid positive shopping total", "Only the assigned shopper can tick items", "Enter a valid quantity and amount",
+  "Only the cook can list groceries for this chore", "List between one and 30 groceries", "Check the grocery names, quantities and units", "Percentages must add up to 100%", "Custom shares must add up to the expense total",
 ]);
 
 function refreshGroceryPages() {
@@ -92,4 +93,40 @@ export async function recordTrip(home: string, trip: string, task: string, _: Ac
   refreshGroceryPages();
   revalidatePath(`/dashboard/chores/${task}`);
   redirect(`/dashboard/groceries?state=purchased#trip-${trip}`);
+}
+
+/** Ticks an item off while shopping, or unticks it, and keeps the amount spent on it. */
+export async function pickItem(home: string, item: string, picked: boolean, quantity: number, amount: string): Promise<ActionResult> {
+  const spent = amount.trim() === "" ? 0 : decimalUnits(amount);
+  if (spent === null) return { error: "Enter the amount spent as a number, like 45 or 45.50." };
+  const { client } = await requireIdentity();
+  const { error } = await client.rpc("set_grocery_pick", {
+    home, item, is_picked: picked, bought_quantity: picked ? quantity : null, spent_paise: picked ? spent : null,
+  });
+  if (error) return { error: errors.has(error.message) ? error.message : "Could not update the shopping list." };
+  revalidatePath("/dashboard/groceries");
+  return {};
+}
+
+/** The cook lists what a meal needs. Only the buyer on duty is told, or everyone if nobody is. */
+export async function requestChoreGroceries(home: string, task: string, _: ActionResult, form: FormData): Promise<ActionResult> {
+  const names = form.getAll("name").map(String);
+  const quantities = form.getAll("quantity");
+  const units = form.getAll("unit").map(String);
+  const urgent = new Set(form.getAll("urgent").map(String));
+  const wanted = [];
+  for (const [index, raw] of names.entries()) {
+    const name = z.string().trim().min(2).max(100).safeParse(raw);
+    if (!raw.trim()) continue;
+    const quantity = decimalUnits(quantities[index] ?? null, 3);
+    if (!name.success || !quantity || quantity > 999999999000 || !units[index]) return { error: "Check each item’s name and quantity." };
+    wanted.push({ name: name.data, quantity: quantity / 1000, unit: units[index], urgent: urgent.has(String(index)) });
+  }
+  if (!wanted.length) return { error: "Add at least one item." };
+  const { client } = await requireIdentity();
+  const { data, error } = await client.rpc("request_chore_groceries", { home, target_task: task, wanted });
+  if (error) return { error: errors.has(error.message) ? error.message : "Could not send the grocery list." };
+  refreshGroceryPages();
+  revalidatePath(`/dashboard/chores/${task}`);
+  return { message: data === 0 ? "Those items are already on the list." : `Sent ${data} item${data === 1 ? "" : "s"} to the shopping list.` };
 }

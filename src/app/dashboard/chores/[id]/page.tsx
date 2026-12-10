@@ -8,6 +8,8 @@ import { Tally } from "@/components/tally";
 import { requireIdentity } from "@/lib/auth";
 import type { RoommateAvailability } from "@/lib/availability";
 import { getMembership } from "@/lib/households";
+import { requestChoreGroceries } from "@/app/dashboard/groceries/actions";
+import { CookGroceryFields } from "./cook-groceries";
 import { advanceChore, requestSwap, resolveSwap, submitChore, vote } from "./actions";
 
 export const metadata = { title: "Chore details" };
@@ -21,8 +23,8 @@ export default async function ChoreDetails({ params }: { params: Promise<{ id: s
   const membership = await getMembership();
   if (!membership) redirect("/dashboard");
   const id = membership.household_id;
-  const [taskResult, rosterResult, swaps, reviews, trip] = await Promise.all([
-    client.from("tasks").select("id,name,description,status,assigned_to,evidence_required,effort_points,scheduled_on")
+  const [taskResult, rosterResult, swaps, reviews, trip, requested, buyer] = await Promise.all([
+    client.from("tasks").select("id,name,description,category,status,assigned_to,evidence_required,effort_points,scheduled_on")
       .eq("household_id", id).eq("id", taskId).maybeSingle(),
     client.rpc("household_availability", { target_household: id }),
     client.from("chore_swaps").select("id,requested_by,requested_from,status")
@@ -30,8 +32,11 @@ export default async function ChoreDetails({ params }: { params: Promise<{ id: s
     client.from("chore_submissions").select("id,round,submitted_by,notes,evidence_path,verification_mode,state")
       .eq("household_id", id).eq("task_id", taskId).order("round", { ascending: false }).limit(30),
     client.from("shopping_trips").select("id").eq("household_id", id).eq("task_id", taskId).maybeSingle(),
+    client.from("grocery_items").select("id,name,quantity,unit,state,picked_at").eq("household_id", id).eq("requested_for_task", taskId)
+      .neq("state", "removed").order("created_at").limit(60),
+    client.rpc("current_grocery_work", { home: id }).maybeSingle(),
   ]);
-  if (taskResult.error || rosterResult.error || swaps.error || reviews.error || trip.error) throw new Error("Could not load the chore.");
+  if (taskResult.error || rosterResult.error || swaps.error || reviews.error || trip.error || requested.error || buyer.error) throw new Error("Could not load the chore.");
   const task = taskResult.data;
   if (!task) notFound();
   const roster = rosterResult.data as RoommateAvailability[];
@@ -47,6 +52,9 @@ export default async function ChoreDetails({ params }: { params: Promise<{ id: s
   const openSwap = swaps.data.find(({ status }) => status === "pending");
   const eligibleSwap = trip.data ? [] : roster.filter((member) => member.member_id !== userId && member.state === "available");
 
+  const isCooking = task.category.trim().toLowerCase() === "cooking" && !["approved", "cancelled"].includes(task.status);
+  const canList = isCooking && (task.assigned_to === userId || membership.role === "admin");
+  const onDuty = (buyer.data as { assignee: string | null } | null)?.assignee ?? null;
   const owner = task.assigned_to ? roster.find((member) => member.member_id === task.assigned_to) : undefined;
   return (
     <>
@@ -73,6 +81,27 @@ export default async function ChoreDetails({ params }: { params: Promise<{ id: s
                   <input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required={task.evidence_required} />
                 </label>
               </ActionForm>
+            </section>
+          )}
+          {isCooking && (canList || requested.data.length > 0) && (
+            <section className="panel">
+              <h2 className="section-title mb-1">Groceries for this meal</h2>
+              <p className="muted mb-3 text-sm">{onDuty
+                ? `${onDuty === userId ? "You are" : `${name(onDuty)} is`} buying groceries. The list goes straight to ${onDuty === userId ? "your shopping list" : "them"} as a notification.`
+                : "Nobody is assigned to buy groceries right now, so the whole household is told when you send a list."}</p>
+              {requested.data.length > 0 && (
+                <ul className="mb-3 space-y-1 text-sm">
+                  {requested.data.map((item) => (
+                    <li key={item.id} className="flex justify-between gap-3">
+                      <span>{item.name} · {item.quantity} {item.unit}</span>
+                      <span className="muted">{item.state === "purchased" ? "Bought" : item.picked_at ? "In the basket" : "To buy"}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {canList && (
+                <ActionForm action={requestChoreGroceries.bind(null, id, taskId)} label="Send to the buyer"><CookGroceryFields /></ActionForm>
+              )}
             </section>
           )}
           {(openSwap || (isMine && eligibleSwap.length > 0) || swaps.data.length > 0) && (

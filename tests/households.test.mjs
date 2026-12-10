@@ -479,3 +479,54 @@ test("members can record one-off chores and only household admins can cancel the
   const audit = await asUser(sql, newcomer, "select event_type from public.household_activity where record_id = $1 order by created_at", [task.id]);
   assert.deepEqual(audit.map(({ event_type }) => event_type), ["task_created", "task_cancelled"]);
 });
+
+test("a cook lists groceries for the buyer on duty, who ticks them off and adds them to expenses", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer, memberFour]);
+  const [{ id: template }] = await asUser(sql, admin, `
+    select public.save_task_template($1, null, 'Buy groceries', '', 'Groceries', 'normal', 2, false, 'daily',
+      null::smallint, '20:00'::time, current_date, true) as id
+  `, [home]);
+  await asUser(sql, admin, "select public.set_template_rotation($1, $2, $3::uuid[])", [home, template, [newcomer]]);
+  await sql.exec("select private.generate_recurring_tasks()");
+  await sql.exec("select private.process_chore_queue()");
+  const [duty] = (await sql.query("select id, assigned_to from public.tasks where template_id = $1", [template])).rows;
+  assert.equal(duty.assigned_to, newcomer, "the fixed buyer takes the daily shopping duty");
+  assert.equal((await sql.query("select 1 from public.grocery_chores where task_id = $1", [duty.id])).rows.length, 1);
+
+  const [{ id: meal }] = await asUser(sql, admin, "select public.create_chore($1, 'Cook dinner', '', 'Cooking', 'normal', 3, false, '20:00', current_date + 1) as id", [home]);
+  await asUser(sql, admin, "select public.assign_chore($1, $2, $3)", [home, meal, memberFour]);
+  const wanted = JSON.stringify([{ name: "Onions", quantity: 2, unit: "kg" }, { name: "Paneer", quantity: 1, unit: "packet", urgent: true }]);
+  await assert.rejects(() => asUser(sql, newcomer, "select public.request_chore_groceries($1, $2, $3::jsonb)", [home, meal, wanted]), /Only the cook/);
+  await sql.exec("delete from public.chore_notifications");
+  const [{ added }] = await asUser(sql, memberFour, "select public.request_chore_groceries($1, $2, $3::jsonb) as added", [home, meal, wanted]);
+  assert.equal(added, 2);
+  assert.deepEqual((await sql.query("select recipient_id, event_type from public.chore_notifications where event_type = 'grocery_list_shared'")).rows,
+    [{ recipient_id: newcomer, event_type: "grocery_list_shared" }], "only the buyer on duty is told");
+  const [{ again }] = await asUser(sql, memberFour, "select public.request_chore_groceries($1, $2, $3::jsonb) as again", [home, meal, wanted]);
+  assert.equal(again, 0, "repeating the same list adds nothing");
+
+  const items = await asUser(sql, newcomer, "select id, name from public.grocery_items where household_id = $1 order by name", [home]);
+  const pick = (user, item, price) => asUser(sql, user, "select public.set_grocery_pick($1, $2, true, 2, $3)", [home, item, price]);
+  await assert.rejects(() => pick(memberFour, items[0].id, 4000), /Only the assigned shopper/);
+  await pick(newcomer, items[0].id, 4000);
+  await pick(newcomer, items[1].id, 6000);
+  await asUser(sql, newcomer, "select public.set_grocery_pick($1, $2, false, null, null)", [home, items[1].id]);
+  const ticked = await asUser(sql, newcomer, "select name, picked_price_paise::int as price from public.grocery_items where picked_at is not null");
+  assert.deepEqual(ticked, [{ name: "Onions", price: 4000 }]);
+
+  const trip = randomUUID();
+  const lines = JSON.stringify([{ item_id: items[0].id, actual_quantity: 2, price_paise: 4000 }]);
+  const shares = JSON.stringify([admin, newcomer, memberFour].map((member_id) => ({ member_id, basis: 1 })));
+  await asUser(sql, newcomer, "select public.record_shopping_trip($1, $2, $3, current_date, $4::jsonb, 'equal', $5::jsonb, null)", [home, trip, duty.id, lines, shares]);
+  assert.deepEqual(await asUser(sql, admin, "select total_paise::int as total, payer_id from public.expenses where id = $1", [trip]), [{ total: 4000, payer_id: newcomer }]);
+
+  // With nothing left to buy, the next buyer is not stuck waiting for a trip to record.
+  await sql.exec("update public.grocery_items set state = 'removed' where state = 'pending'");
+  const next = await assignedChore(sql, home, newcomer);
+  await sql.query("insert into public.grocery_chores (household_id, task_id) values ($1, $2)", [home, next]);
+  await assert.doesNotReject(() => sql.query("update public.tasks set status = 'submitted' where id = $1", [next]));
+  const blocked = await assignedChore(sql, home, newcomer);
+  await sql.query("insert into public.grocery_chores (household_id, task_id) values ($1, $2)", [home, blocked]);
+  await asUser(sql, admin, "select public.save_grocery_item($1, null, 'Rice', 'Grains', 1, 'bag', false, '', null)", [home]);
+  await assert.rejects(() => sql.query("update public.tasks set status = 'submitted' where id = $1", [blocked]), /Record the shopping trip/);
+});

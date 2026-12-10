@@ -8,10 +8,11 @@ import { PageHead } from "@/components/page-head";
 import { SplitFields } from "@/components/split-fields";
 import { requireIdentity } from "@/lib/auth";
 import { householdMembers } from "@/lib/dashboard-data";
-import { money } from "@/lib/finance";
+import { amountInput, money } from "@/lib/finance";
 import { getMembership } from "@/lib/households";
 import { claimShopping, recordTrip, removeItem, requestShopping, saveItem } from "./actions";
 import { ItemFields, type GroceryItem } from "./item-fields";
+import { ChecklistRow } from "./shopping-checklist";
 
 export const metadata = { title: "Groceries" };
 
@@ -25,7 +26,7 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
   const [household, members, list, work, trips] = await Promise.all([
     client.from("households").select("time_zone").eq("id", home).single(),
     householdMembers(client, home),
-    client.from("grocery_items").select("id,name,category,quantity,unit,urgent,notes,estimate_paise,state")
+    client.from("grocery_items").select("id,name,category,quantity,unit,urgent,notes,estimate_paise,state,created_by,requested_for_task,picked_at,picked_quantity,picked_price_paise")
       .eq("household_id", home).eq("state", "pending").order("urgent", { ascending: false }).order("created_at", { ascending: false }).limit(100),
     client.rpc("current_grocery_work", { home }).maybeSingle(),
     client.from("shopping_trips").select("id,task_id,expense_id,buyer_id,purchased_on,total_paise,shopping_trip_items(item_id,name,unit,actual_quantity,price_paise)")
@@ -35,6 +36,11 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
   const items = list.data as GroceryItem[];
   const shopper = work.data as { task_id: string; requested_by: string; assignee: string | null; status: string; due_at: string; replacement: boolean } | null;
   const ownChore = shopper?.assignee === userId;
+  const mealIds = [...new Set(items.flatMap((item) => item.requested_for_task ? [item.requested_for_task] : []))];
+  const meals = mealIds.length ? await client.from("tasks").select("id,name").eq("household_id", home).in("id", mealIds) : null;
+  const mealName = (task: string) => meals?.data?.find((meal) => meal.id === task)?.name;
+  const ticked = items.filter((item) => item.picked_at);
+  const spent = ticked.reduce((sum, item) => sum + (item.picked_price_paise ?? 0), 0);
   const canClaim = shopper?.status === "available" && shopper.requested_by !== userId && !shopper.replacement;
   const zone = household.data.time_zone;
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: zone, dateStyle: "short" }).format(new Date());
@@ -68,8 +74,15 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
                 <li id={`item-${item.id}`} className="scroll-mt-20" key={item.id}>
                   <div className="row-main">
                     <div className="grow">
-                      <p className="row-title">{item.name}</p>
-                      <p className="row-meta">{item.quantity} {item.unit} · {item.category}{item.estimate_paise != null && ` · about ${money(item.estimate_paise)}`}</p>
+                      {ownChore
+                        ? <ChecklistRow home={home} id={item.id} name={item.name} quantity={item.quantity} unit={item.unit} editable
+                            picked={Boolean(item.picked_at)} pickedQuantity={item.picked_quantity ?? null} pricePaise={item.picked_price_paise ?? null} />
+                        : <p className="row-title"><ChecklistRow home={home} id={item.id} name={item.name} quantity={item.quantity} unit={item.unit} editable={false}
+                            picked={Boolean(item.picked_at)} pickedQuantity={null} pricePaise={null} /></p>}
+                      {!ownChore && <p className="row-meta">{item.quantity} {item.unit} · {item.category}{item.estimate_paise != null && ` · about ${money(item.estimate_paise)}`}</p>}
+                      {item.requested_for_task && mealName(item.requested_for_task) && (
+                        <p className="row-meta">For <Link className="text-link" href={`/dashboard/chores/${item.requested_for_task}`}>{mealName(item.requested_for_task)}</Link> · asked by {name(item.created_by ?? "")}</p>
+                      )}
                       {item.notes && <p className="mt-1 text-sm">{item.notes}</p>}
                     </div>
                     {item.urgent && <span className="chip chip-bad">Urgent</span>}
@@ -111,35 +124,46 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
               <p className="mb-3 text-sm">{shopperLine}</p>
               <Link className="text-link mb-3 inline-block text-sm" href={`/dashboard/chores/${shopper.task_id}`}>See the shopping chore</Link>
               {canClaim && <ActionForm action={claimShopping.bind(null, home, shopper.task_id)} label="I’ll do the shopping">{null}</ActionForm>}
+              {ownChore && items.length === 0 && (
+                <p className="muted text-sm">The list is empty, so there is nothing to buy. You can <Link className="text-link" href={`/dashboard/chores/${shopper.task_id}`}>mark the chore done</Link>.</p>
+              )}
               {ownChore && items.length > 0 && (
-                <Modal label="Record what you bought" title="Record what you bought" kind="primary">
-                    <ActionForm action={recordTrip.bind(null, home, tripId, shopper.task_id)} label="Save trip and mark chore done">
-                      <fieldset className="fieldset">
-                        <legend>Tick what you bought and enter the cost</legend>
-                        {items.map((item) => (
-                          <div className="grid gap-1 border-b border-[var(--line)] py-2 last:border-0" key={item.id}>
-                            <label className="check"><input name="item" type="checkbox" value={item.id} /> {item.name}</label>
-                            <div className="grid grid-cols-2 gap-2">
-                              <label className="field">Quantity ({item.unit}) <span className="sr-only">for {item.name}</span>
-                                <input name={`quantity-${item.id}`} type="number" inputMode="decimal" min="0.001" step="0.001" defaultValue={item.quantity} />
-                              </label>
-                              <label className="field">Cost in ₹ <span className="sr-only">for {item.name}</span>
-                                <input name={`price-${item.id}`} type="number" inputMode="decimal" min="0" step="0.01" />
-                              </label>
+                <div className="grid gap-3">
+                  <p className="text-sm">Tick items as you put them in the basket and note what each cost.</p>
+                  <p className="font-bold">{ticked.length} of {items.length} ticked · {money(spent)} spent</p>
+                  {ticked.length > 0 ? (
+                    <Modal label={`Add ${ticked.length} ticked item${ticked.length === 1 ? "" : "s"} to expenses`} title="Add this trip to expenses" kind="primary">
+                      <ActionForm action={recordTrip.bind(null, home, tripId, shopper.task_id)} label="Add to expenses and mark chore done">
+                        <fieldset className="fieldset">
+                          <legend>Check the amounts you paid</legend>
+                          {ticked.map((item) => (
+                            <div className="grid gap-1 border-b border-[var(--line)] py-2 last:border-0" key={item.id}>
+                              <input type="hidden" name="item" value={item.id} />
+                              <p className="font-semibold">{item.name}</p>
+                              <div className="grid grid-cols-2 gap-2">
+                                <label className="field">Quantity ({item.unit})
+                                  <input name={`quantity-${item.id}`} type="number" inputMode="decimal" min="0.001" step="0.001" required defaultValue={item.picked_quantity ?? item.quantity} />
+                                </label>
+                                <label className="field">Cost in ₹
+                                  <input name={`price-${item.id}`} type="number" inputMode="decimal" min="0" step="0.01" required defaultValue={item.picked_price_paise != null ? amountInput(item.picked_price_paise) : undefined} />
+                                </label>
+                              </div>
                             </div>
+                          ))}
+                        </fieldset>
+                        <p className="hint">Items you haven’t ticked stay on the list for the next trip.</p>
+                        <details className="more disclosure">
+                          <summary>Date, split and receipt</summary>
+                          <div className="more-body">
+                            <label className="field">Shopping date<input name="date" type="date" required defaultValue={day} /></label>
+                            <SplitFields members={members.filter((member) => member.active)} />
+                            <label className="field">Receipt<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></label>
                           </div>
-                        ))}
-                      </fieldset>
-                      <details className="more disclosure">
-                        <summary>Date, split and receipt</summary>
-                        <div className="more-body">
-                          <label className="field">Shopping date<input name="date" type="date" required defaultValue={day} /></label>
-                          <SplitFields members={members.filter((member) => member.active)} />
-                          <label className="field">Receipt<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></label>
-                        </div>
-                      </details>
-                    </ActionForm>
-                </Modal>
+                        </details>
+                      </ActionForm>
+                    </Modal>
+                  ) : <p className="hint">Tick at least one item to add it to expenses.</p>}
+                </div>
               )}
             </>
           ) : items.length > 0 ? (

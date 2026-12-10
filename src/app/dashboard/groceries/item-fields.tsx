@@ -2,10 +2,11 @@ import { amountInput } from "@/lib/finance";
 
 const categories = ["Vegetables", "Fruits", "Rice and grains", "Dairy products", "Cooking essentials",
   "Snacks", "Cleaning products", "Personal and household supplies", "Other"];
-const units = ["piece", "kg", "g", "litre", "ml", "packet", "dozen", "bottle", "box"];
+export const units = ["piece", "kg", "g", "litre", "ml", "packet", "dozen", "bottle", "box"];
 export type GroceryItem = {
   id: string; name: string; category: string; quantity: number; unit: string;
-  urgent: boolean; notes: string; estimate_paise: number | null; state: string;
+  urgent: boolean; notes: string; estimate_paise: number | null; state: string; created_by?: string;
+  requested_for_task?: string | null; picked_at?: string | null; picked_quantity?: number | null; picked_price_paise?: number | null;
 };
 
 export function ItemFields({ item, focus }: { item?: GroceryItem; focus?: boolean }) {

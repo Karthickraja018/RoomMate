@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Plus, ShoppingBasket } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -163,11 +163,23 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
           <div className="section-head">
             <h2 className="section-title">Recurring chores</h2>
             {admin && (
+              <div className="flex gap-2">
+              <Modal label="Grocery buyer" title="Set the daily grocery buyer" small kind="secondary" icon={<ShoppingBasket size={16} aria-hidden="true" />}>
+                <ActionForm action={saveTemplate.bind(null, id, null)} label="Save grocery buyer">
+                  <p className="hint">Whoever is on turn gets the shopping list as a notification when a cook adds groceries, and can tick items off and add the trip to expenses. Pick one roommate to always buy, or several to take turns.</p>
+                  <ChoreFields today={today} recurring roommates={people} template={{
+                    name: "Buy groceries", description: "Check the shared grocery list, tick items as you buy them, then add the trip to expenses.",
+                    category: "Groceries", priority: "normal", effort_points: 2, evidence_required: false, recurrence: "daily",
+                    weekday: null, due_time: "19:00", starts_on: today, active: true,
+                  }} />
+                </ActionForm>
+              </Modal>
               <Modal label="Add" title="Add a recurring chore" small icon={<Plus size={16} aria-hidden="true" />}>
                 <ActionForm action={saveTemplate.bind(null, id, null)} label="Add recurring chore">
                   <ChoreFields today={today} recurring roommates={people} />
                 </ActionForm>
               </Modal>
+              </div>
             )}
           </div>
           <p className="muted mb-2 text-sm">Repeat on a schedule. {admin ? "Set the order roommates take turns, or leave it automatic." : "Each turn goes to the next roommate."}</p>
@@ -179,7 +191,7 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
                   <span className="row-title block">{template.name}</span>
                   <span className="row-meta block">{template.active ? (template.recurrence === "daily" ? "Every day" : "Every week") : "Paused"} · due {template.due_time.slice(0, 5)} · {template.category}</span>
                   <span className="row-meta block">{orders.get(template.id)?.length
-                    ? `Order: ${orders.get(template.id)!.map(firstName).join(" → ")}`
+                    ? `${template.category === "Groceries" ? "Buyers" : "Order"}: ${orders.get(template.id)!.map(firstName).join(" → ")}`
                     : "Turns shared out automatically"}</span>
                 </span>
                 {admin && (
