@@ -12,6 +12,9 @@ const errors = new Set([
   "Percentages must add up to 100%", "Custom shares must add up to the expense total", "Enter a positive total for the shares",
   "This expense changed. Reload it before editing", "The total, buyer, and date come from the linked shopping trip",
   "The payment exceeds the outstanding payable or receivable balance", "This settlement request is closed",
+  "A payment to this roommate is already waiting for confirmation", "This payment is no longer waiting for confirmation",
+  "Only the person receiving the payment can confirm it", "Only the person paying can report this payment",
+  "Choose the roommates who share this bill and who pays it", "Choose a due day between 1 and 28", "This recurring bill no longer exists",
 ]);
 
 function result(error: { message: string } | null, message: string): ActionResult {
@@ -77,7 +80,12 @@ async function settle(home: string, id: string, sender: string, receiver: string
   if (!ids.success || sender === receiver || amount === null || !Number.isSafeInteger(amount) || amount < 1) {
     return { error: "Enter an amount greater than zero." };
   }
-  const { client } = await requireIdentity();
+  const { client, userId } = await requireIdentity();
+  // The person paying only reports it, and the receiver confirms. The receiver or an administrator records it outright.
+  if (userId === sender) {
+    const { error } = await client.rpc("report_payment", { target_household: home, target_settlement: id, sender, receiver, amount });
+    return result(error, "Sent. They’ll confirm once it arrives.");
+  }
   const { error } = await client.rpc("record_settlement", {
     target_household: home, target_settlement: id, sender, receiver, amount, request_only: false,
   });
@@ -110,4 +118,48 @@ export async function saveExpenseCategory(home: string, _: ActionResult, form: F
     home, category_name: name.data, category_enabled: form.get("enabled") === "on",
   });
   return result(error, "Expense category updated.");
+}
+
+/** The receiver says the money arrived, or that it did not. */
+export async function confirmPayment(home: string, id: string, received: boolean): Promise<ActionResult> {
+  return guarded(async () => {
+    const { client } = await requireIdentity();
+    const { error } = await client.rpc("confirm_payment", { target_household: home, target_settlement: id, received });
+    return result(error, received ? "Payment confirmed." : "Marked as not received.");
+  });
+}
+
+export async function saveUpiId(_: ActionResult, form: FormData): Promise<ActionResult> {
+  const upi = z.string().trim().max(130).regex(/^([A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,63})?$/).safeParse(form.get("upi"));
+  if (!upi.success) return { error: "Enter a UPI ID like name@bank, or leave it empty to remove it." };
+  const { client } = await requireIdentity();
+  const { error } = await client.rpc("save_upi_id", { new_upi: upi.data });
+  return result(error, upi.data ? "UPI ID saved." : "UPI ID removed.");
+}
+
+export async function saveBill(home: string, id: string | null, _: ActionResult, form: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const input = z.object({
+      name: z.string().trim().min(2).max(100), category: z.string().trim().min(2).max(60),
+      payer: z.uuid(), day: z.coerce.number().int().min(1).max(28),
+    }).safeParse(Object.fromEntries(form));
+    const members = z.array(z.uuid()).min(1).max(6).safeParse(form.getAll("member"));
+    const raw = String(form.get("amount") ?? "").trim();
+    const amount = raw === "" ? null : decimalUnits(raw);
+    if (!input.success || !members.success || (raw !== "" && !amount)) return { error: "Check the bill name, amount, due day and who shares it." };
+    const { client } = await requireIdentity();
+    const { error } = await client.rpc("save_recurring_bill", {
+      target_household: home, target_bill: id, bill_name: input.data.name, bill_category: input.data.category, bill_amount: amount,
+      bill_payer: input.data.payer, bill_due_day: input.data.day, bill_members: members.data, bill_active: form.get("active") === "on",
+    });
+    return result(error, id ? "Bill updated." : "Recurring bill added.");
+  });
+}
+
+export async function deleteBill(home: string, id: string): Promise<ActionResult> {
+  return guarded(async () => {
+    const { client } = await requireIdentity();
+    const { error } = await client.rpc("delete_recurring_bill", { target_household: home, target_bill: id });
+    return result(error, "Recurring bill deleted.");
+  });
 }

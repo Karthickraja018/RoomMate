@@ -585,3 +585,85 @@ test("a roommate can record a payment or request one after a rent split", async 
   await asUser(sql, newcomer, "select public.resolve_settlement($1, $2, true)", [home, asked]);
   assert.deepEqual(await asUser(sql, admin, "select state from public.settlements order by created_at, id"), [{ state: "completed" }, { state: "completed" }]);
 });
+
+test("UPI ids are validated, and a reported payment only counts once the receiver confirms it", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer, memberFour]);
+  await asUser(sql, newcomer, "select public.save_upi_id($1)", ["roshan.k@okaxis"]);
+  assert.deepEqual(await asUser(sql, admin, "select upi_id from public.profiles where id = $1", [newcomer]), [{ upi_id: "roshan.k@okaxis" }], "housemates can read it to pay");
+  await assert.rejects(() => asUser(sql, newcomer, "select public.save_upi_id($1)", ["not a upi id"]), /check/);
+  await asUser(sql, newcomer, "select public.save_upi_id($1)", ["  "]);
+  assert.deepEqual(await asUser(sql, newcomer, "select upi_id from public.profiles where id = $1", [newcomer]), [{ upi_id: null }], "blank clears it");
+
+  const shares = JSON.stringify([admin, newcomer, memberFour].map((member_id) => ({ member_id, basis: 1 })));
+  await asUser(sql, newcomer, "select public.save_household_expense($1, $2, null, 'Rent', 'Rent', 3000000, $3, current_date, 'equal', $4::jsonb, null)",
+    [home, randomUUID(), newcomer, shares]);
+  const owes = async () => (await asUser(sql, admin, "select net_paise::int as net from public.household_balances($1) where member_id = $2", [home, admin]))[0].net;
+  assert.equal(await owes(), -1000000);
+
+  const first = randomUUID();
+  await assert.rejects(() => asUser(sql, newcomer, "select public.report_payment($1, $2, $3, $4, 1000000)", [home, first, admin, newcomer]), /Only the person paying/);
+  await asUser(sql, admin, "select public.report_payment($1, $2, $3, $4, 1000000)", [home, first, admin, newcomer]);
+  await asUser(sql, admin, "select public.report_payment($1, $2, $3, $4, 1000000)", [home, first, admin, newcomer]); // a second tap is harmless
+  assert.equal(await owes(), -1000000, "still owed until the receiver confirms");
+  assert.deepEqual((await sql.query("select recipient_id, event_type from public.chore_notifications where event_type = 'payment_sent'")).rows,
+    [{ recipient_id: newcomer, event_type: "payment_sent" }], "only the receiver is asked to confirm");
+  await assert.rejects(() => asUser(sql, admin, "select public.report_payment($1, $2, $3, $4, 100)", [home, randomUUID(), admin, newcomer]), /already waiting/);
+  await assert.rejects(() => asUser(sql, memberFour, "select public.confirm_payment($1, $2, true)", [home, first]), /Only the person receiving/);
+  await asUser(sql, newcomer, "select public.confirm_payment($1, $2, true)", [home, first]);
+  assert.equal(await owes(), 0, "confirmed, so the balance is settled");
+  await assert.rejects(() => asUser(sql, newcomer, "select public.confirm_payment($1, $2, true)", [home, first]), /no longer waiting/);
+
+  // A payment the receiver says never arrived is cancelled and the balance is untouched.
+  const second = randomUUID();
+  await asUser(sql, memberFour, "select public.report_payment($1, $2, $3, $4, 500000)", [home, second, memberFour, newcomer]);
+  await sql.exec("update public.settlements set created_at = now() - interval '2 days' where state = 'sent'");
+  await sql.exec("select private.send_payment_reminders()");
+  assert.deepEqual((await sql.query("select recipient_id from public.chore_notifications where event_type = 'settlement_reminder'")).rows,
+    [{ recipient_id: newcomer }], "an unconfirmed payment nudges the receiver");
+  await asUser(sql, newcomer, "select public.confirm_payment($1, $2, false)", [home, second]);
+  assert.deepEqual(await asUser(sql, admin, "select state from public.settlements where id = $1", [second]), [{ state: "cancelled" }]);
+});
+
+test("monthly bills become expenses on their due day, or ask the payer for the amount, with a heads-up first", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer, memberFour]);
+  const everyone = [admin, newcomer, memberFour];
+  const save = (user, amount, day = 15, members = everyone) => asUser(sql, user,
+    "select public.save_recurring_bill($1, null, $2, 'Rent', $3, $4, $5, $6::uuid[], true) as id",
+    [home, amount ? "Flat rent" : "Electricity", amount, newcomer, day, members]);
+  await assert.rejects(() => save(newcomer, 3000000), /Only an active administrator/);
+  await assert.rejects(() => save(admin, 3000000, 29), /between 1 and 28/);
+  await assert.rejects(() => save(admin, 3000000, 15, [admin, outsider]), /Choose the roommates/);
+
+  const [{ id: rent }] = await save(admin, 3000000);
+  const [{ id: power }] = await save(admin, null);
+  await sql.exec("update public.recurring_bills set last_expense_period = null, last_notice_period = null");
+  const now = new Date();
+  const at = (day, hour) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), day, hour)).toISOString();
+  const run = (day, hour) => sql.query("select private.run_recurring_bills($1) as handled", [at(day, hour)]).then((r) => r.rows[0].handled);
+  const notices = (event) => sql.query("select recipient_id from public.chore_notifications where event_type = $1 order by recipient_id", [event]).then((r) => r.rows.length);
+
+  await sql.exec("delete from public.chore_notifications");
+  assert.equal(await run(13, 3), 0, "nothing happens before 9am household time");
+  await run(13, 6); // 11:30 in Kolkata, two days before the due day
+  assert.equal(await notices("bill_upcoming"), 6, "both bills warn all three sharing roommates");
+  await run(13, 7);
+  assert.equal(await notices("bill_upcoming"), 6, "and only once");
+  assert.deepEqual((await sql.query("select count(*)::int as n from public.expenses")).rows, [{ n: 0 }]);
+
+  await run(15, 6);
+  const expenses = (await sql.query("select description, total_paise::int as total, payer_id, created_by, split_method from public.expenses")).rows;
+  assert.equal(expenses.length, 1);
+  assert.match(expenses[0].description, /^Flat rent · /);
+  assert.deepEqual([expenses[0].total, expenses[0].payer_id, expenses[0].split_method], [3000000, newcomer, "equal"]);
+  assert.deepEqual((await sql.query("select member_id, share_paise::int as share from public.expense_shares order by share_paise, member_id")).rows.map((row) => row.share), [1000000, 1000000, 1000000]);
+  assert.equal(await notices("expense_added"), 2, "the other two roommates hear about their share");
+  assert.deepEqual((await sql.query("select recipient_id from public.chore_notifications where event_type = 'bill_due'")).rows, [{ recipient_id: newcomer }], "the payer is asked for the electricity amount");
+  await run(15, 8);
+  await run(16, 8);
+  assert.equal((await sql.query("select count(*)::int as n from public.expenses")).rows[0].n, 1, "one expense per month");
+
+  // A bill added after its due day waits for next month instead of creating a backdated expense.
+  const late = await asUser(sql, admin, "select public.save_recurring_bill($1, null, 'Wifi', 'Internet', 80000, $2, 1, $3::uuid[], true) as id", [home, admin, everyone]);
+  assert.ok((await sql.query("select last_expense_period from public.recurring_bills where id = $1", [late[0].id])).rows[0].last_expense_period, "this month is skipped");
+  assert.ok(rent && power);
+});

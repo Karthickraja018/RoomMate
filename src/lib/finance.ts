@@ -74,3 +74,9 @@ export function simplifyBalances(balances: { member_id: string; net_paise: numbe
   }
   return payments;
 }
+
+/** A link that opens the phone's UPI app with the payee and amount filled in. Needs the paise amount, as the app stores it. */
+export function upiLink(upiId: string, payee: string, paise: number) {
+  const params = new URLSearchParams({ pa: upiId, pn: payee, am: amountInput(paise), cu: "INR", tn: "RoomMate" });
+  return `upi://pay?${params.toString().replaceAll("+", "%20").replaceAll("%40", "@")}`;
+}

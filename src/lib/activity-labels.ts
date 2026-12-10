@@ -13,5 +13,6 @@ export const activityLabels: Record<string, string> = {
   grocery_updated: "Updated a grocery item", grocery_chore_requested: "Requested a shopper", grocery_list_shared: "Listed groceries for a meal", grocery_purchased: "Recorded a shopping trip",
   expense_created: "Recorded an expense", expense_updated: "Edited an expense",
   expense_category_updated: "Updated expense category suggestions",
-  settlement_requested: "Requested a payment", settlement_cancelled: "Cancelled a payment request", settled: "Recorded a payment",
+  settlement_requested: "Requested a payment", settlement_cancelled: "Cancelled a payment request", settled: "Recorded a payment", payment_sent: "Reported a payment", payment_declined: "Said a payment was not received",
+  bill_saved: "Saved a recurring bill", bill_deleted: "Deleted a recurring bill",
 };

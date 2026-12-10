@@ -31,26 +31,33 @@ type Db = ReturnType<typeof createClient<any>>;
 async function recordDetails(db: Db, rows: Claimed[]) {
   const wanted = (types: string[]) => [...new Set(rows.filter((row) => row.record_id && types.includes(row.event_type)).map((row) => row.record_id!))];
   const expenseIds = wanted(["expense_added"]);
-  const paymentIds = wanted(["settlement_requested", "settled", "settlement_reminder"]);
+  const paymentIds = wanted(["settlement_requested", "settled", "settlement_reminder", "payment_sent", "payment_declined"]);
+  const billIds = wanted(["bill_upcoming", "bill_due"]);
   const itemIds = wanted(["grocery_added"]);
   const tripIds = wanted(["grocery_purchased"]);
   const mealIds = wanted(["grocery_list_shared"]);
-  const [expenses, payments, items, trips, meals, mealNames] = await Promise.all([
+  const [expenses, payments, items, trips, meals, mealNames, bills] = await Promise.all([
     expenseIds.length ? db.from("expenses").select("id, description, total_paise").in("id", expenseIds) : null,
     paymentIds.length ? db.from("settlements").select("id, amount_paise").in("id", paymentIds) : null,
     itemIds.length ? db.from("grocery_items").select("id, name").in("id", itemIds) : null,
     tripIds.length ? db.from("shopping_trips").select("id, total_paise").in("id", tripIds) : null,
     mealIds.length ? db.from("grocery_items").select("requested_for_task").in("requested_for_task", mealIds).eq("state", "pending") : null,
     mealIds.length ? db.from("tasks").select("id, name").in("id", mealIds) : null,
+    billIds.length ? db.from("recurring_bills").select("id, name, amount_paise, due_day").in("id", billIds) : null,
   ]);
   const found = new Map<string, string>();
   for (const row of expenses?.data ?? []) found.set(`expense_added:${row.id}`, `${row.description} · ${money(Number(row.total_paise))}`);
   for (const row of payments?.data ?? []) {
     const amount = money(Number(row.amount_paise));
-    for (const type of ["settlement_requested", "settled", "settlement_reminder"]) found.set(`${type}:${row.id}`, amount);
+    for (const type of ["settlement_requested", "settled", "settlement_reminder", "payment_sent", "payment_declined"]) found.set(`${type}:${row.id}`, amount);
   }
   for (const row of items?.data ?? []) found.set(`grocery_added:${row.id}`, row.name);
   for (const row of trips?.data ?? []) found.set(`grocery_purchased:${row.id}`, `Spent ${money(Number(row.total_paise))}`);
+  for (const bill of bills?.data ?? []) {
+    const text = `${bill.name}${bill.amount_paise ? ` · ${money(Number(bill.amount_paise))}` : ""} · due on day ${bill.due_day}`;
+    found.set(`bill_upcoming:${bill.id}`, text);
+    found.set(`bill_due:${bill.id}`, text);
+  }
   const counts = new Map<string, number>();
   for (const row of meals?.data ?? []) counts.set(row.requested_for_task, (counts.get(row.requested_for_task) ?? 0) + 1);
   for (const meal of mealNames?.data ?? []) {

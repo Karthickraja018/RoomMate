@@ -23,7 +23,11 @@ export const titles: Record<string, string> = {
   expense_added: "A household expense was recorded",
   settlement_requested: "A roommate requested a payment",
   settled: "A payment was recorded",
-  settlement_reminder: "A payment request is waiting for you",
+  settlement_reminder: "A payment is waiting for you",
+  payment_sent: "A roommate says they paid you",
+  payment_declined: "A payment wasn’t confirmed",
+  bill_upcoming: "A shared bill is due soon",
+  bill_due: "A bill is due. Add the amount",
   grocery_list_shared: "Groceries needed for a meal",
 };
 
@@ -38,11 +42,13 @@ export const tamil: Record<string, string> = {
 
 export function linkedRecord(type: string, record: string | null, task: string | null) {
   if (record && type === "expense_added") return { href: `/dashboard/expenses/${record}`, label: "View expense" };
-  if (record && (type === "settlement_requested" || type === "settled" || type === "settlement_reminder")) {
+  if (record && (["settlement_requested", "settled", "settlement_reminder", "payment_sent", "payment_declined"].includes(type))) {
     return { href: `/dashboard/expenses#settlement-${record}`, label: "View payment" };
   }
   if (record && type === "grocery_purchased") return { href: `/dashboard/groceries?state=purchased#trip-${record}`, label: "View shopping trip" };
   if (record && type === "grocery_added") return { href: `/dashboard/groceries#item-${record}`, label: "View shopping list" };
+  if (type === "bill_due") return { href: "/dashboard/expenses?add=1", label: "Add the amount" };
+  if (type === "bill_upcoming") return { href: "/dashboard/expenses", label: "View bills" };
   if (type === "grocery_list_shared") return { href: "/dashboard/groceries", label: "View shopping list" };
   if (type === "grocery_requested" || type === "grocery_assigned") return { href: "/dashboard/groceries", label: "View shopping responsibility" };
   if (type === "availability_changed") return { href: "/dashboard/availability", label: "View availability" };

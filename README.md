@@ -57,3 +57,9 @@ Set it up once per environment:
 4. Open **Inbox → Notification settings**, turn notifications on, and press **Send a test**.
 
 For local development with the Supabase containers, the database must reach the app on your machine. Start the app with `npm run dev -- --hostname 0.0.0.0` and use `http://host.docker.internal:3000/api/push/dispatch` as the URL. Browsers only allow push on `https:` sites and on `localhost`, so open the app at `http://localhost:3000` when testing in the browser.
+
+## Paying roommates and monthly bills
+
+Each person can save a UPI ID on the Expenses page. The person who owes then gets a **Pay via UPI** button that opens their payment app with the payee and amount filled in, and an **I’ve paid** button. The payment shows as waiting until the receiver taps **Yes, received**, and only then do the balances change. An unconfirmed payment reminds the receiver after a day. The receiver, or an administrator, can also record a payment outright with **Received** or **Paid**.
+
+Administrators can add **Monthly bills** (rent, wifi, electricity) with a due day, who pays and who shares it. A fixed amount becomes an expense on its due day, split equally. A bill with no amount asks the person who pays it to add the figure that day. Everyone sharing the bill gets a heads-up two days before. A job runs every hour but only acts from 9am in the household’s time zone, and a bill added after its due day starts next month. Apply `202612100007_upi_and_recurring_bills.sql` before using it.
