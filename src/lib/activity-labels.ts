@@ -14,5 +14,6 @@ export const activityLabels: Record<string, string> = {
   expense_created: "Recorded an expense", expense_updated: "Edited an expense",
   expense_category_updated: "Updated expense category suggestions",
   settlement_requested: "Requested a payment", settlement_cancelled: "Cancelled a payment request", settled: "Recorded a payment", payment_sent: "Reported a payment", payment_declined: "Said a payment was not received",
+  notice_posted: "Posted on the notice board",
   bill_saved: "Saved a recurring bill", bill_deleted: "Deleted a recurring bill",
 };
