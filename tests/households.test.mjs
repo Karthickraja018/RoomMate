@@ -785,3 +785,18 @@ test("an open payment can be cancelled by either person, which tells the other a
   await sql.exec("select private.send_payment_reminders()");
   assert.equal((await sql.query("select count(*)::int as n from public.chore_notifications where event_type = 'settlement_reminder'")).rows[0].n, 0, "no reminder for a cancelled payment");
 });
+
+test("private expenses can only be read and changed by their owner", async (t) => {
+  const { sql } = await domainHousehold(t, [newcomer]);
+  const add = (user, owner) => asUser(sql, user, "insert into public.personal_expenses (owner_id, description, category, amount_paise, spent_on) values ($1, 'Haircut', 'Personal', 30000, current_date) returning id", [owner]);
+  const [{ id }] = await add(newcomer, newcomer);
+  await assert.rejects(add(admin, newcomer), /row-level security/, "nobody can add one in someone else's name");
+  assert.deepEqual(await asUser(sql, admin, "select id from public.personal_expenses"), [], "not even an administrator can read it");
+  assert.deepEqual(await asUser(sql, newcomer, "select id from public.personal_expenses"), [{ id }]);
+  assert.deepEqual(await asUser(sql, admin, "delete from public.personal_expenses where id = $1 returning id", [id]), [], "nor remove it");
+  assert.deepEqual(await asUser(sql, admin, "update public.personal_expenses set amount_paise = 1 where id = $1 returning id", [id]), []);
+  assert.deepEqual(await asUser(sql, null, "select id from public.personal_expenses").catch(() => []), []);
+  const balances = await asUser(sql, admin, "select * from public.household_balances((select household_id from public.household_members where user_id = $1 limit 1))", [admin]);
+  assert.ok(balances.every((row) => Number(row.net_paise) === 0), "it never touches the shared balances");
+  assert.equal((await sql.query("select count(*)::int as n from public.household_activity where record_id = $1", [id])).rows[0].n, 0);
+});

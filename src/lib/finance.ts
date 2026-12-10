@@ -12,6 +12,8 @@ export type LedgerMember = { id: string; name: string; active: boolean };
 
 export const expenseCategories = ["Rent", "Electricity", "Water", "Internet", "Groceries", "Cooking gas", "Cleaning supplies", "Household essentials", "Maintenance", "Other"];
 
+export const personalCategories = ["Food", "Travel", "Shopping", "Bills", "Health", "Entertainment", "Personal care", "Other"];
+
 export function categorySuggestions(overrides: { name: string; enabled: boolean }[]) {
   const enabled = new Map(expenseCategories.map((name) => [name.toLowerCase(), name]));
   for (const category of overrides) {

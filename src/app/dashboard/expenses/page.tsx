@@ -12,6 +12,7 @@ import { amountInput, categorySuggestions, money, simplifyBalances, upiLink } fr
 import { getMembership } from "@/lib/households";
 import { confirmPayment, deleteBill, markPaid, markPaidAmount, cancelPayment, resolveSettlement, saveBill, saveExpense, saveExpenseCategory, saveUpiId } from "./actions";
 import { BillFields, type Bill } from "./bill-fields";
+import { ExpenseTabs } from "./expense-tabs";
 import { ExpenseFields } from "./expense-fields";
 
 export const metadata = { title: "Expenses" };
@@ -105,6 +106,7 @@ export default async function Expenses({ searchParams }: { searchParams: Promise
           </ActionForm>
         </Modal>
       </PageHead>
+      <ExpenseTabs active="shared" />
       <div className="split">
         <div className="stack">
           <section className={`panel panel-tint ${mine > 0 ? "tone-ok" : mine < 0 ? "tone-bad" : ""}`}>

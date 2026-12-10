@@ -82,3 +82,12 @@ Apply migration `202612100009_bills_for_everyone.sql` after `…0007` and `…00
 ## Notice board
 
 `/dashboard/board` holds short notes and polls (two to six options, one changeable vote each). Everyone else is notified when something is posted. The author or an admin can close a poll or delete a notice, and only admins can pin. Needs migration `202612100010_notice_board.sql`, after `…0009`.
+
+## Expenses: insights, private spending, cancelling payments
+
+- **Insights** (`/dashboard/expenses/insights`): a donut of spending by category for a chosen month, a six-month trend, and who paid what. "Me, including private" shows only your own share plus your private spending.
+- **Private expenses** (`/dashboard/expenses/personal`): spending only you can see. Stored in `personal_expenses` behind row-level security, so not even an administrator can read it, and it never affects balances, notifications or activity.
+- **Cancelling:** either person, or an administrator, can cancel a payment that is still open (a request, or an unconfirmed "I've paid"). The other person is notified.
+- **Notifications:** money notifications go only to the people involved and say what the amount means for them.
+
+Migrations `202612100011` to `202612100013`, in order, after `…0010`.
