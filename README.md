@@ -63,3 +63,7 @@ For local development with the Supabase containers, the database must reach the 
 Each person can save a UPI ID on the Expenses page. The person who owes then gets a **Pay via UPI** button that opens their payment app with the payee and amount filled in, and an **I’ve paid** button. The payment shows as waiting until the receiver taps **Yes, received**, and only then do the balances change. An unconfirmed payment reminds the receiver after a day. The receiver, or an administrator, can also record a payment outright with **Received** or **Paid**.
 
 Administrators can add **Monthly bills** (rent, wifi, electricity) with a due day, who pays and who shares it. A fixed amount becomes an expense on its due day, split equally. A bill with no amount asks the person who pays it to add the figure that day. Everyone sharing the bill gets a heads-up two days before. A job runs every hour but only acts from 9am in the household’s time zone, and a bill added after its due day starts next month. Apply `202612100007_upi_and_recurring_bills.sql` before using it.
+
+## Weekly summary
+
+Every Sunday from 9am in the household’s time zone, each roommate gets one personal notification: what they owe or are owed, how many chores they finished and have coming up, and any bills due in the next week. It also appears in the inbox. The summary is written by the database when it is created, so it needs no extra setup beyond applying `202612100008_weekly_summary.sql`.

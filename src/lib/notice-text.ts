@@ -28,6 +28,7 @@ export const titles: Record<string, string> = {
   payment_declined: "A payment wasn’t confirmed",
   bill_upcoming: "A shared bill is due soon",
   bill_due: "A bill is due. Add the amount",
+  weekly_summary: "Your week at home",
   grocery_list_shared: "Groceries needed for a meal",
 };
 
@@ -47,6 +48,7 @@ export function linkedRecord(type: string, record: string | null, task: string |
   }
   if (record && type === "grocery_purchased") return { href: `/dashboard/groceries?state=purchased#trip-${record}`, label: "View shopping trip" };
   if (record && type === "grocery_added") return { href: `/dashboard/groceries#item-${record}`, label: "View shopping list" };
+  if (type === "weekly_summary") return { href: "/dashboard", label: "Open RoomMate" };
   if (type === "bill_due") return { href: "/dashboard/expenses?add=1", label: "Add the amount" };
   if (type === "bill_upcoming") return { href: "/dashboard/expenses", label: "View bills" };
   if (type === "grocery_list_shared") return { href: "/dashboard/groceries", label: "View shopping list" };

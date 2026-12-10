@@ -19,7 +19,7 @@ export default async function InboxPage() {
   const id = membership.household_id;
   const [household, inbox, preferences] = await Promise.all([
     client.from("households").select("time_zone").eq("id", id).single(),
-    client.from("chore_notifications").select("id, task_id, record_id, event_type, created_at, read_at, tasks(name)")
+    client.from("chore_notifications").select("id, task_id, record_id, event_type, message, created_at, read_at, tasks(name)")
       .eq("household_id", id).eq("recipient_id", userId).order("created_at", { ascending: false }).limit(50),
     client.from("notification_preferences").select("tone,sound,quiet_start,quiet_end,cooldown_minutes")
       .eq("household_id", id).eq("member_id", userId).maybeSingle(),
@@ -57,6 +57,7 @@ export default async function InboxPage() {
                           {tamil[note.event_type] ?? "நம்ம வீட்டுச் செய்தி!"}
                         </p>
                       )}
+                      {note.message && <p className="mt-1 text-sm">{note.message}</p>}
                       <p className="row-meta">{format.format(new Date(note.created_at))}</p>
                       {link && label && <Link className="text-link mt-1 inline-block text-sm" href={link.href}>{label}</Link>}
                     </div>

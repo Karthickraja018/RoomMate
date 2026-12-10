@@ -21,7 +21,7 @@ function authorised(request: NextRequest) {
 
 type Claimed = {
   id: string; household_id: string; recipient_id: string; task_id: string | null; record_id: string | null;
-  event_type: string; tasks: { name: string } | { name: string }[] | null;
+  event_type: string; message: string | null; tasks: { name: string } | { name: string }[] | null;
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
   // Claim first, so two overlapping runs never deliver the same notification twice.
   const claim = await db.from("chore_notifications").update({ pushed_at: new Date().toISOString() })
     .in("id", pending.data.map((row) => row.id)).is("pushed_at", null)
-    .select("id, household_id, recipient_id, task_id, record_id, event_type, tasks(name)");
+    .select("id, household_id, recipient_id, task_id, record_id, event_type, message, tasks(name)");
   if (claim.error) return NextResponse.json({ error: "Could not claim notifications" }, { status: 500 });
   const rows = claim.data as unknown as Claimed[];
   if (!rows.length) return NextResponse.json({ claimed: 0, sent: 0 });
@@ -126,7 +126,7 @@ export async function POST(request: NextRequest) {
           ?? defaultNoticePreferences) as NoticePreferences;
         const zone = zones.data.find((entry) => entry.id === row.household_id)?.time_zone ?? "UTC";
         const task = Array.isArray(row.tasks) ? row.tasks[0] : row.tasks;
-        const content = noticeContent(row.event_type, prefs.tone, (row.record_id ? detail.get(`${row.event_type}:${row.record_id}`) : null) ?? task?.name);
+        const content = noticeContent(row.event_type, prefs.tone, row.message ?? (row.record_id ? detail.get(`${row.event_type}:${row.record_id}`) : null) ?? task?.name);
         return {
           rows: [row],
           payload: {

@@ -667,3 +667,32 @@ test("monthly bills become expenses on their due day, or ask the payer for the a
   assert.ok((await sql.query("select last_expense_period from public.recurring_bills where id = $1", [late[0].id])).rows[0].last_expense_period, "this month is skipped");
   assert.ok(rent && power);
 });
+
+test("every Sunday morning each roommate gets one personal summary", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer, memberFour]);
+  const shares = JSON.stringify([admin, newcomer, memberFour].map((member_id) => ({ member_id, basis: 1 })));
+  await asUser(sql, newcomer, "select public.save_household_expense($1, $2, null, 'Rent', 'Rent', 3000000, $3, current_date, 'equal', $4::jsonb, null)",
+    [home, randomUUID(), newcomer, shares]);
+
+  // A recent Sunday early in the month, at 11:30 in the household's time zone, so every date below is predictable.
+  const sunday = new Date(); sunday.setUTCDate(sunday.getUTCDate() - sunday.getUTCDay()); sunday.setUTCHours(6, 0, 0, 0);
+  while (sunday.getUTCDate() > 24) sunday.setUTCDate(sunday.getUTCDate() - 7);
+  const days = (count) => new Date(sunday.getTime() + count * 86_400_000).toISOString();
+  const open = await assignedChore(sql, home, admin);
+  const done = await assignedChore(sql, home, admin);
+  await sql.query("update public.tasks set due_at = $2::timestamptz where id = $1", [open, days(2)]);
+  await sql.query("update public.tasks set status = 'approved', completed_at = $2::timestamptz where id = $1", [done, days(-1)]);
+  await asUser(sql, admin, "select public.save_recurring_bill($1, null, 'Wifi', 'Internet', 80000, $2, $4, $3::uuid[], true)",
+    [home, admin, [admin, newcomer, memberFour], new Date(days(2)).getUTCDate()]);
+
+  const run = (moment) => sql.query("select private.send_weekly_summaries($1) as sent", [moment]).then((r) => r.rows[0].sent);
+  assert.equal(await run(new Date(sunday.getTime() - 5 * 3_600_000).toISOString()), 0, "not before 9am");
+  assert.equal(await run(days(1)), 0, "not on other days");
+  assert.equal(await run(sunday.toISOString()), 3);
+  assert.equal(await run(sunday.toISOString()), 0, "once per Sunday");
+
+  const message = (user) => sql.query("select message from public.chore_notifications where event_type = 'weekly_summary' and recipient_id = $1", [user]).then((r) => r.rows[0].message);
+  assert.equal(await message(admin), "You owe ₹10,000. 1 chore done this week, 1 coming up. Due soon: Wifi.");
+  assert.equal(await message(newcomer), "You are owed ₹20,000. 0 chores done this week, 0 coming up. Due soon: Wifi.");
+  assert.match(await message(memberFour), /^You owe ₹10,000\./);
+});
