@@ -72,6 +72,19 @@ async function recordSettlementUnsafe(home: string, id: string, form: FormData):
   return result(error, parsed.data.state === "request" ? "Payment requested." : "Payment recorded.");
 }
 
+/** One tap: the suggested payment between two roommates has been made. The database re-checks the amount against the balances. */
+export async function markPaid(home: string, id: string, sender: string, receiver: string, amount: number): Promise<ActionResult> {
+  return guarded(async () => {
+    const ids = z.object({ id: z.uuid(), sender: z.uuid(), receiver: z.uuid() }).safeParse({ id, sender, receiver });
+    if (!ids.success || sender === receiver || !Number.isSafeInteger(amount) || amount < 1) return { error: "This payment could not be recorded." };
+    const { client } = await requireIdentity();
+    const { error } = await client.rpc("record_settlement", {
+      target_household: home, target_settlement: id, sender, receiver, amount, request_only: false,
+    });
+    return result(error, "Payment recorded.");
+  });
+}
+
 export async function resolveSettlement(home: string, id: string, paid: boolean) {
   return guarded(async () => {
     const { client } = await requireIdentity();

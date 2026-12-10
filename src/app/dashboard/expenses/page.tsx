@@ -5,13 +5,12 @@ import { Plus } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
 import { Modal } from "@/components/modal";
 import { Avatar } from "@/components/avatar";
-import { Choice } from "@/components/choice";
 import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { householdMembers } from "@/lib/dashboard-data";
-import { amountInput, categorySuggestions, money, simplifyBalances } from "@/lib/finance";
+import { categorySuggestions, money, simplifyBalances } from "@/lib/finance";
 import { getMembership } from "@/lib/households";
-import { recordSettlement, resolveSettlement, saveExpense, saveExpenseCategory } from "./actions";
+import { markPaid, resolveSettlement, saveExpense, saveExpenseCategory } from "./actions";
 import { ExpenseFields } from "./expense-fields";
 
 export const metadata = { title: "Expenses" };
@@ -38,11 +37,14 @@ export default async function Expenses({ searchParams }: { searchParams: Promise
   const balances = result.data as { member_id: string; net_paise: number }[];
   const name = (id: string) => members.find((member) => member.id === id)?.name ?? "Former roommate";
   const suggestions = simplifyBalances(balances);
-  const ownSuggestion = suggestions.find((entry) => entry.sender === userId || entry.receiver === userId);
-  const first = ownSuggestion ?? (admin ? suggestions[0] : undefined);
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: household.data.time_zone, dateStyle: "short" }).format(new Date());
   const expenseId = randomUUID();
-  const settlementId = randomUUID();
+  // One id per suggested payment, so tapping Paid twice records it once.
+  const paymentIds = new Map(suggestions.map((entry) => [`${entry.sender}-${entry.receiver}`, randomUUID()]));
+  const paidButton = (entry: { sender: string; receiver: string; amount: number }) => (
+    <ActionForm action={markPaid.bind(null, home, paymentIds.get(`${entry.sender}-${entry.receiver}`)!, entry.sender, entry.receiver, entry.amount)}
+      label="Paid" small toast>{null}</ActionForm>
+  );
 
   const mine = balances.find((balance) => balance.member_id === userId)?.net_paise ?? 0;
   const mineToPay = suggestions.filter((entry) => entry.sender === userId);
@@ -65,8 +67,8 @@ export default async function Expenses({ searchParams }: { searchParams: Promise
             <p className="page-title mt-1">{mine > 0 ? `You’re owed ${money(mine)}` : mine < 0 ? `You owe ${money(-mine)}` : "You’re all settled up"}</p>
             {(mineToPay.length > 0 || mineToGet.length > 0) && (
               <ul className="mt-3 space-y-1 text-[.95rem]">
-                {mineToPay.map((entry) => <li key={entry.receiver}>Pay <strong>{name(entry.receiver)}</strong> {money(entry.amount)}</li>)}
-                {mineToGet.map((entry) => <li key={entry.sender}><strong>{name(entry.sender)}</strong> should pay you {money(entry.amount)}</li>)}
+                {mineToPay.map((entry) => <li key={entry.receiver} className="flex items-center justify-between gap-3"><span>Pay <strong>{name(entry.receiver)}</strong> {money(entry.amount)}</span>{paidButton(entry)}</li>)}
+                {mineToGet.map((entry) => <li key={entry.sender} className="flex items-center justify-between gap-3"><span><strong>{name(entry.sender)}</strong> should pay you {money(entry.amount)}</span>{paidButton(entry)}</li>)}
               </ul>
             )}
           </section>
@@ -119,37 +121,21 @@ export default async function Expenses({ searchParams }: { searchParams: Promise
             {suggestions.length > 0 && (
               <div className="panel tone-info panel-tint mt-3">
                 <h3 className="mb-1 font-semibold">Fewest payments to settle up</h3>
-                <ul className="space-y-1 text-sm">{suggestions.map((entry) => (
-                  <li key={`${entry.sender}-${entry.receiver}`}>{name(entry.sender)} pays {name(entry.receiver)} {money(entry.amount)}</li>
-                ))}</ul>
+                <ul className="space-y-2 text-sm">{suggestions.map((entry) => {
+                  const involved = entry.sender === userId || entry.receiver === userId;
+                  return (
+                    <li key={`${entry.sender}-${entry.receiver}`} className="flex items-center justify-between gap-3">
+                      <span>{name(entry.sender)} pays {name(entry.receiver)} {money(entry.amount)}</span>
+                      {admin && !involved && paidButton(entry)}
+                    </li>
+                  );
+                })}</ul>
               </div>
             )}
           </section>
 
           <section>
             <div className="section-head"><h2 className="section-title">Payments</h2></div>
-            {first && (
-              <div className="mb-3">
-                <Modal label="Record a payment" title="Record a payment" icon={<Plus size={16} aria-hidden="true" />}>
-                  <ActionForm action={recordSettlement.bind(null, home, settlementId)} label="Save payment">
-                    <Choice name="state" label="What happened" options={[{ value: "paid", label: "Payment made" }, { value: "request", label: "Request payment" }]} />
-                    <div className="form-grid">
-                      <label className="field">From
-                        <select name="sender" required defaultValue={first.sender}>
-                          {balances.filter((balance) => balance.net_paise < 0).map((entry) => <option key={entry.member_id} value={entry.member_id}>{name(entry.member_id)}</option>)}
-                        </select>
-                      </label>
-                      <label className="field">To
-                        <select name="receiver" required defaultValue={first.receiver}>
-                          {balances.filter((balance) => balance.net_paise > 0).map((entry) => <option key={entry.member_id} value={entry.member_id}>{name(entry.member_id)}</option>)}
-                        </select>
-                      </label>
-                    </div>
-                    <label className="field">Amount in ₹<input name="amount" type="number" inputMode="decimal" step="0.01" min="0.01" required defaultValue={amountInput(first.amount)} /></label>
-                  </ActionForm>
-                </Modal>
-              </div>
-            )}
             <ul className="panel panel-flush rows">
               {payments.data.length === 0 && <li className="empty">No payments yet.</li>}
               {payments.data.map((entry) => (
