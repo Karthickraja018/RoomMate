@@ -43,8 +43,8 @@ export function HouseholdLive({ member, household, preferences, zone }: {
       if (notice.new.household_id !== household) return;
       clearTimeout(timer);
       timer = setTimeout(() => router.refresh(), 250);
-      // The phone's own notification is held back while the app is in front, so show the update here instead.
-      if (document.visibilityState === "visible") {
+      // Devices with notifications on already show them, so only add the in-app popup where they are off.
+      if (document.visibilityState === "visible" && (typeof Notification === "undefined" || Notification.permission !== "granted")) {
         window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: titles[notice.new.event_type as string] ?? "New household update" }));
       }
       const context = audio.current;

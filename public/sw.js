@@ -12,11 +12,7 @@ self.addEventListener("push", (event) => {
   }
 
   event.waitUntil((async () => {
-    // The app already shows updates itself while it is open and in front, so skip the duplicate.
-    if (!data.always) {
-      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      if (windows.some((client) => client.focused)) return;
-    }
+    // Always show something. Phones, iPhones especially, can drop a device that receives pushes it doesn't display.
     await self.registration.showNotification(data.title || "RoomMate", {
       body: data.body || "",
       icon: "/icons/roommate-192.png",
