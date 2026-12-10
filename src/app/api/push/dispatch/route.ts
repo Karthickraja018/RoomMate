@@ -99,7 +99,8 @@ export async function POST(request: NextRequest) {
   }
 
   // Money and shopping updates carry no chore, so look up what they were about to put in the message.
-  const detail = await recordDetails(db, rows);
+  // Extra detail is a nicety. If looking it up fails, still deliver the plain notification.
+  const detail = await recordDetails(db, rows).catch(() => new Map<string, string>());
 
   const gone = new Set<string>();
   const delivered = new Set<string>();
