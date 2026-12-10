@@ -78,3 +78,7 @@ New administrators see a "Set up your home" checklist on the dashboard until thr
 - A bill shared by "everyone" (empty member list, migration `202612100009`) also covers roommates who join later.
 
 Apply migration `202612100009_bills_for_everyone.sql` after `…0007` and `…0008`.
+
+## Notice board
+
+`/dashboard/board` holds short notes and polls (two to six options, one changeable vote each). Everyone else is notified when something is posted. The author or an admin can close a poll or delete a notice, and only admins can pin. Needs migration `202612100010_notice_board.sql`, after `…0009`.

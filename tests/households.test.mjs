@@ -708,3 +708,37 @@ test("a bill shared by everyone also covers roommates who join afterwards", asyn
   assert.deepEqual(shares.rows, [{ people: 3, each: 1000000 }], "the late joiner pays a share too");
   assert.ok(bill);
 });
+
+test("the notice board: notes, polls with one changeable vote each, and who may manage them", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer]);
+  const post = (user, kind, body, options = [], pin = false) =>
+    asUser(sql, user, "select public.post_notice($1, $2, $3, $4::text[], $5) as id", [home, kind, body, options, pin]);
+
+  await assert.rejects(post(newcomer, "note", "Pinned by me", [], true), /Only an administrator can pin/);
+  await assert.rejects(post(admin, "poll", "Which wifi plan?", ["Only one"]), /two to six different options/);
+  await assert.rejects(post(admin, "poll", "Which wifi plan?", ["Fast", "fast"]), /two to six different options/);
+  await assert.rejects(post(outsider, "note", "Hello everyone"), /not a member/);
+
+  const [{ id: note }] = await post(admin, "note", "Landlord visits on Friday at 5pm", [], true);
+  const [{ id: poll }] = await post(newcomer, "poll", "Which wifi plan?", ["₹600 plan", "₹900 plan", "Keep the old one"]);
+  const told = await sql.query("select recipient_id, event_type from public.chore_notifications where record_id = $1", [poll]);
+  assert.deepEqual(told.rows, [{ recipient_id: admin, event_type: "notice_posted" }], "everyone but the author is told");
+
+  const options = await sql.query("select id, label from public.poll_options where notice_id = $1 order by position", [poll]);
+  await asUser(sql, admin, "select public.vote_poll($1, $2, $3)", [home, poll, options.rows[0].id]);
+  await asUser(sql, newcomer, "select public.vote_poll($1, $2, $3)", [home, poll, options.rows[0].id]);
+  await asUser(sql, admin, "select public.vote_poll($1, $2, $3)", [home, poll, options.rows[1].id]);
+  const tally = await sql.query("select label, count(vote.voter_id)::int as votes from public.poll_options o left join public.poll_votes vote on vote.option_id = o.id where o.notice_id = $1 group by o.label, o.position order by o.position", [poll]);
+  assert.deepEqual(tally.rows.map((row) => row.votes), [1, 1, 0], "changing a vote moves it, it does not add one");
+  await assert.rejects(asUser(sql, admin, "select public.vote_poll($1, $2, $3)", [home, note, options.rows[0].id]), /does not exist/);
+  await assert.rejects(asUser(sql, outsider, "select public.vote_poll($1, $2, $3)", [home, poll, options.rows[0].id]), /not a member/);
+
+  await assert.rejects(asUser(sql, memberFour, "select public.manage_notice($1, $2, 'close')", [home, poll]), /not a member/);
+  await asUser(sql, admin, "select public.manage_notice($1, $2, 'close')", [home, poll]);
+  await assert.rejects(asUser(sql, newcomer, "select public.vote_poll($1, $2, $3)", [home, poll, options.rows[2].id]), /closed/);
+  await assert.rejects(asUser(sql, newcomer, "select public.manage_notice($1, $2, 'delete')", [home, note]), /author or an administrator/);
+  await assert.rejects(asUser(sql, newcomer, "select public.manage_notice($1, $2, 'unpin')", [home, note]), /Only an administrator/);
+  await asUser(sql, newcomer, "select public.manage_notice($1, $2, 'delete')", [home, poll]);
+  const left = await sql.query("select (select count(*) from public.poll_options)::int as options, (select count(*) from public.poll_votes)::int as votes, (select count(*) from public.notices)::int as notices");
+  assert.deepEqual(left.rows, [{ options: 0, votes: 0, notices: 1 }], "deleting a poll removes its options and votes");
+});

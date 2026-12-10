@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, CalendarClock, CalendarDays, Ellipsis, Inbox, ListChecks, ShoppingBasket, Trophy, Users, Wallet } from "lucide-react";
+import { Activity, Megaphone, CalendarClock, CalendarDays, Ellipsis, Inbox, ListChecks, ShoppingBasket, Trophy, Users, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -14,6 +14,7 @@ const main = [
 ];
 const more = [
   { href: "/dashboard/inbox", label: "Inbox", Icon: Inbox },
+  { href: "/dashboard/board", label: "Notice board", Icon: Megaphone },
   { href: "/dashboard/availability", label: "Availability", Icon: CalendarClock },
   { href: "/dashboard/contributions", label: "Contributions", Icon: Trophy },
   { href: "/dashboard/activity", label: "Activity", Icon: Activity },

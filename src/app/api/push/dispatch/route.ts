@@ -36,7 +36,8 @@ async function recordDetails(db: Db, rows: Claimed[]) {
   const itemIds = wanted(["grocery_added"]);
   const tripIds = wanted(["grocery_purchased"]);
   const mealIds = wanted(["grocery_list_shared"]);
-  const [expenses, payments, items, trips, meals, mealNames, bills] = await Promise.all([
+  const noticeIds = wanted(["notice_posted"]);
+  const [expenses, payments, items, trips, meals, mealNames, bills, notices] = await Promise.all([
     expenseIds.length ? db.from("expenses").select("id, description, total_paise").in("id", expenseIds) : null,
     paymentIds.length ? db.from("settlements").select("id, amount_paise").in("id", paymentIds) : null,
     itemIds.length ? db.from("grocery_items").select("id, name").in("id", itemIds) : null,
@@ -44,6 +45,7 @@ async function recordDetails(db: Db, rows: Claimed[]) {
     mealIds.length ? db.from("grocery_items").select("requested_for_task").in("requested_for_task", mealIds).eq("state", "pending") : null,
     mealIds.length ? db.from("tasks").select("id, name").in("id", mealIds) : null,
     billIds.length ? db.from("recurring_bills").select("id, name, amount_paise, due_day").in("id", billIds) : null,
+    noticeIds.length ? db.from("notices").select("id, kind, body").in("id", noticeIds) : null,
   ]);
   const found = new Map<string, string>();
   for (const row of expenses?.data ?? []) found.set(`expense_added:${row.id}`, `${row.description} · ${money(Number(row.total_paise))}`);
@@ -58,6 +60,7 @@ async function recordDetails(db: Db, rows: Claimed[]) {
     found.set(`bill_upcoming:${bill.id}`, text);
     found.set(`bill_due:${bill.id}`, text);
   }
+  for (const row of notices?.data ?? []) found.set(`notice_posted:${row.id}`, `${row.kind === "poll" ? "Poll: " : ""}${String(row.body).slice(0, 120)}`);
   const counts = new Map<string, number>();
   for (const row of meals?.data ?? []) counts.set(row.requested_for_task, (counts.get(row.requested_for_task) ?? 0) + 1);
   for (const meal of mealNames?.data ?? []) {

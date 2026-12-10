@@ -1,4 +1,4 @@
-import { Activity, CalendarClock, ChevronRight, Inbox, LogOut, Trophy, Users } from "lucide-react";
+import { Activity, Megaphone, CalendarClock, ChevronRight, Inbox, LogOut, Trophy, Users } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PageHead } from "@/components/page-head";
@@ -10,6 +10,7 @@ export const metadata = { title: "More" };
 
 const links = [
   { href: "/dashboard/inbox", label: "Inbox", hint: "Updates and notification settings", Icon: Inbox },
+  { href: "/dashboard/board", label: "Notice board", hint: "Announcements and quick polls for the flat", Icon: Megaphone },
   { href: "/dashboard/availability", label: "Availability", hint: "Tell roommates when you can’t take chores", Icon: CalendarClock },
   { href: "/dashboard/contributions", label: "Contributions", hint: "Points, rankings, and trends", Icon: Trophy },
   { href: "/dashboard/activity", label: "Activity", hint: "Everything that happened in the house", Icon: Activity },
