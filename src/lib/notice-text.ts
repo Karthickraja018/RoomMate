@@ -23,6 +23,7 @@ export const titles: Record<string, string> = {
   expense_added: "A household expense was recorded",
   settlement_requested: "A roommate requested a payment",
   settled: "A payment was recorded",
+  settlement_reminder: "A payment request is waiting for you",
 };
 
 export const tamil: Record<string, string> = {
@@ -36,7 +37,7 @@ export const tamil: Record<string, string> = {
 
 export function linkedRecord(type: string, record: string | null, task: string | null) {
   if (record && type === "expense_added") return { href: `/dashboard/expenses/${record}`, label: "View expense" };
-  if (record && (type === "settlement_requested" || type === "settled")) {
+  if (record && (type === "settlement_requested" || type === "settled" || type === "settlement_reminder")) {
     return { href: `/dashboard/expenses#settlement-${record}`, label: "View payment" };
   }
   if (record && type === "grocery_purchased") return { href: `/dashboard/groceries?state=purchased#trip-${record}`, label: "View shopping trip" };
@@ -47,7 +48,7 @@ export function linkedRecord(type: string, record: string | null, task: string |
 }
 
 /** The text for one notification, shared by the inbox and by notifications outside the app. */
-export function noticeContent(event: string, tone: NoticePreferences["tone"], taskName?: string | null) {
-  const lines = [taskName, tone === "plain" ? null : tamil[event] ?? "நம்ம வீட்டுச் செய்தி!"].filter(Boolean);
+export function noticeContent(event: string, tone: NoticePreferences["tone"], detail?: string | null) {
+  const lines = [detail, tone === "plain" ? null : tamil[event] ?? "நம்ம வீட்டுச் செய்தி!"].filter(Boolean);
   return { title: titles[event] ?? "Chore update", body: lines.join(" · ") };
 }

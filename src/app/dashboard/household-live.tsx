@@ -3,6 +3,8 @@
 import { createBrowserClient } from "@supabase/ssr";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { TOAST_EVENT } from "@/components/modal";
+import { titles } from "@/lib/notice-text";
 import { inQuietHours, type NoticePreferences } from "@/lib/notification-preferences";
 import { supabaseConfig } from "@/lib/supabase/config";
 
@@ -41,6 +43,10 @@ export function HouseholdLive({ member, household, preferences, zone }: {
       if (notice.new.household_id !== household) return;
       clearTimeout(timer);
       timer = setTimeout(() => router.refresh(), 250);
+      // The phone's own notification is held back while the app is in front, so show the update here instead.
+      if (document.visibilityState === "visible") {
+        window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: titles[notice.new.event_type as string] ?? "New household update" }));
+      }
       const context = audio.current;
       if (!sound || context?.state !== "running" || Date.now() - lastSound.current < cooldown_minutes * 60_000
         || inQuietHours({ sound, quiet_start, quiet_end, cooldown_minutes, tone }, zone)) return;

@@ -444,6 +444,21 @@ test("device subscriptions follow the signed-in user and new notifications wake 
   assert.equal((await calls()).length, 1, "an overdue notification is retried");
 });
 
+test("an unanswered payment request reminds the roommate who must act, once", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer]);
+  const payment = randomUUID();
+  await asUser(sql, admin, "select public.save_household_expense($1, $2, null, 'Rent', 'Rent', 2000, $3, current_date, 'equal', $4::jsonb, null)",
+    [home, randomUUID(), newcomer, JSON.stringify([admin, newcomer].map((member_id) => ({ member_id, basis: 1 })))]);
+  await asUser(sql, admin, "select public.record_settlement($1, $2, $3, $4, 500, true)", [home, payment, admin, newcomer]);
+  const reminders = async () => (await sql.query("select recipient_id from public.chore_notifications where event_type = 'settlement_reminder'")).rows;
+  await sql.exec("select private.send_payment_reminders()");
+  assert.deepEqual(await reminders(), [], "too soon to nag");
+  await sql.exec("update public.settlements set created_at = now() - interval '2 days'");
+  await sql.exec("select private.send_payment_reminders()");
+  await sql.exec("select private.send_payment_reminders()");
+  assert.deepEqual(await reminders(), [{ recipient_id: newcomer }], "sent once, to the roommate who did not make the request");
+});
+
 test("members can record one-off chores and only household admins can cancel them", async (t) => {
   const sql = await database(t);
   const id = await create(sql, admin);

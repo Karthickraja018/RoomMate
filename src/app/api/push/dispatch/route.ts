@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
+import { money } from "@/lib/finance";
 import { linkedRecord, noticeContent } from "@/lib/notice-text";
 import { defaultNoticePreferences, inQuietHours, type NoticePreferences } from "@/lib/notification-preferences";
 import { pushConfigured, sendPush, type PushPayload } from "@/lib/push";
@@ -22,6 +23,30 @@ type Claimed = {
   id: string; household_id: string; recipient_id: string; task_id: string | null; record_id: string | null;
   event_type: string; tasks: { name: string } | { name: string }[] | null;
 };
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Db = ReturnType<typeof createClient<any>>;
+
+/** A short line for notifications about an expense, payment or shopping item, keyed by the record they point to. */
+async function recordDetails(db: Db, rows: Claimed[]) {
+  const wanted = (types: string[]) => [...new Set(rows.filter((row) => row.record_id && types.includes(row.event_type)).map((row) => row.record_id!))];
+  const expenseIds = wanted(["expense_added"]);
+  const paymentIds = wanted(["settlement_requested", "settled", "settlement_reminder"]);
+  const itemIds = wanted(["grocery_added"]);
+  const tripIds = wanted(["grocery_purchased"]);
+  const [expenses, payments, items, trips] = await Promise.all([
+    expenseIds.length ? db.from("expenses").select("id, description, total_paise").in("id", expenseIds) : null,
+    paymentIds.length ? db.from("settlements").select("id, amount_paise").in("id", paymentIds) : null,
+    itemIds.length ? db.from("grocery_items").select("id, name").in("id", itemIds) : null,
+    tripIds.length ? db.from("shopping_trips").select("id, total_paise").in("id", tripIds) : null,
+  ]);
+  const found = new Map<string, string>();
+  for (const row of expenses?.data ?? []) found.set(row.id, `${row.description} · ${money(Number(row.total_paise))}`);
+  for (const row of payments?.data ?? []) found.set(row.id, money(Number(row.amount_paise)));
+  for (const row of items?.data ?? []) found.set(row.id, row.name);
+  for (const row of trips?.data ?? []) found.set(row.id, `Spent ${money(Number(row.total_paise))}`);
+  return found;
+}
 
 /**
  * Called by the database whenever notifications are created, and once a minute to retry any that were missed.
@@ -61,6 +86,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Could not read devices" }, { status: 500 });
   }
 
+  // Money and shopping updates carry no chore, so look up what they were about to put in the message.
+  const detail = await recordDetails(db, rows);
+
   const gone = new Set<string>();
   const delivered = new Set<string>();
   const attempted = new Set<string>();
@@ -78,7 +106,7 @@ export async function POST(request: NextRequest) {
           ?? defaultNoticePreferences) as NoticePreferences;
         const zone = zones.data.find((entry) => entry.id === row.household_id)?.time_zone ?? "UTC";
         const task = Array.isArray(row.tasks) ? row.tasks[0] : row.tasks;
-        const content = noticeContent(row.event_type, prefs.tone, task?.name);
+        const content = noticeContent(row.event_type, prefs.tone, task?.name ?? (row.record_id ? detail.get(row.record_id) : null));
         return {
           rows: [row],
           payload: {
