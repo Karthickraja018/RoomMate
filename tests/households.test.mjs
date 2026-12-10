@@ -530,3 +530,44 @@ test("a cook lists groceries for the buyer on duty, who ticks them off and adds 
   await asUser(sql, admin, "select public.save_grocery_item($1, null, 'Rice', 'Grains', 1, 'bag', false, '', null)", [home]);
   await assert.rejects(() => sql.query("update public.tasks set status = 'submitted' where id = $1", [blocked]), /Record the shopping trip/);
 });
+
+test("administrators delete mistaken chores, and their housekeeping stays out of roommates' activity", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer]);
+  const chore = await assignedChore(sql, home, newcomer);
+  const count = (table) => sql.query(`select count(*)::int as n from public.${table} where task_id = $1`, [chore]).then((r) => r.rows[0].n);
+  assert.ok(await count("chore_assignments") > 0 && await count("chore_notifications") > 0);
+
+  await assert.rejects(() => asUser(sql, newcomer, "select public.delete_chore($1, $2)", [home, chore]), /Only an active administrator/);
+  await asUser(sql, admin, "select public.delete_chore($1, $2)", [home, chore]);
+  assert.equal((await sql.query("select 1 from public.tasks where id = $1", [chore])).rows.length, 0);
+  assert.equal(await count("chore_assignments"), 0);
+  assert.equal(await count("chore_notifications"), 0);
+  await assert.rejects(() => asUser(sql, admin, "select public.delete_chore($1, $2)", [home, chore]), /no longer exists/);
+
+  const done = await assignedChore(sql, home, newcomer);
+  await sql.query("update public.tasks set status = 'approved', completed_at = now() where id = $1", [done]);
+  await assert.rejects(() => asUser(sql, admin, "select public.delete_chore($1, $2)", [home, done]), /completed work/);
+
+  const [{ id: template }] = await asUser(sql, admin, `
+    select public.save_task_template($1, null, 'Wash dishes', '', 'Kitchen', 'normal', 2, false, 'daily',
+      null::smallint, '20:00'::time, current_date, true) as id`, [home]);
+  await sql.exec("select private.generate_recurring_tasks()");
+  const [instance] = (await sql.query("select id from public.tasks where template_id = $1", [template])).rows;
+  await assert.rejects(() => asUser(sql, admin, "select public.delete_chore($1, $2)", [home, instance.id]), /recurring/);
+  await asUser(sql, admin, "select public.delete_task_template($1, $2)", [home, template]);
+  await sql.exec("select private.generate_recurring_tasks()");
+  assert.equal((await sql.query("select 1 from public.tasks where template_id = $1", [template])).rows.length, 0, "nothing is recreated");
+
+  await asUser(sql, admin, `select public.save_task_template($1, null, 'Sweep', '', 'Cleaning', 'normal', 2, false, 'weekly',
+    1::smallint, '20:00'::time, current_date, true)`, [home]);
+  assert.equal((await sql.query("select 1 from public.household_activity where record_id = $1 and event_type <> 'task_deleted'", [chore])).rows.length, 0, "old activity about a deleted chore is gone");
+
+  const kinds = (user) => asUser(sql, user, "select distinct event_type from public.household_activity order by 1").then((rows) => rows.map((row) => row.event_type));
+  const seenByRoommate = await kinds(newcomer);
+  const seenByAdmin = await kinds(admin);
+  for (const hidden of ["task_deleted", "template_created", "template_deleted", "invitation_created", "chore_assigned"]) {
+    assert.ok(seenByAdmin.includes(hidden), `the administrator sees ${hidden}`);
+    assert.ok(!seenByRoommate.includes(hidden), `a roommate does not see ${hidden}`);
+  }
+  assert.ok(seenByRoommate.includes("task_created") && seenByRoommate.includes("member_joined"), "everyday activity stays visible");
+});

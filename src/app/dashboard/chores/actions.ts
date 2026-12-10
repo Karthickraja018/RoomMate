@@ -88,6 +88,37 @@ export async function cancelChore(householdId: string, choreId: string): Promise
   return { message: "Chore cancelled." };
 }
 
+const deleteErrors = new Set([
+  "This chore no longer exists", "This recurring chore no longer exists",
+  "Cancel this chore, or delete its recurring chore, because it repeats on a schedule",
+  "This chore has completed work on record and cannot be deleted",
+  "This recurring chore has completed work on record, so pause it instead",
+]);
+
+/** Removes a chore that was created by mistake, for everyone. Only administrators can. */
+export async function deleteChore(householdId: string, choreId: string): Promise<ActionResult> {
+  const { client } = await requireIdentity();
+  const { error } = await client.rpc("delete_chore", { target_household: householdId, target_task: choreId });
+  if (error) return { error: deleteErrors.has(error.message) ? error.message : "This chore could not be deleted." };
+  refreshed();
+  revalidatePath("/dashboard/inbox");
+  revalidatePath("/dashboard/groceries");
+  revalidatePath("/dashboard/activity");
+  return { message: "Chore deleted." };
+}
+
+/** Removes a recurring chore and the chores it already created, as long as none of them were completed. */
+export async function deleteTemplate(householdId: string, templateId: string): Promise<ActionResult> {
+  const { client } = await requireIdentity();
+  const { error } = await client.rpc("delete_task_template", { target_household: householdId, target_template: templateId });
+  if (error) return { error: deleteErrors.has(error.message) ? error.message : "This recurring chore could not be deleted." };
+  refreshed();
+  revalidatePath("/dashboard/inbox");
+  revalidatePath("/dashboard/groceries");
+  revalidatePath("/dashboard/activity");
+  return { message: "Recurring chore deleted." };
+}
+
 const assignmentErrors = new Set([
   "This chore cannot be assigned",
   "This chore already has an assignee",

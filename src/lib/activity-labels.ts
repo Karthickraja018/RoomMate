@@ -2,7 +2,7 @@ export const activityLabels: Record<string, string> = {
   household_created: "Created the household", invitation_created: "Created an invitation", member_joined: "Joined the household",
   member_updated: "Updated household membership", settings_updated: "Updated household settings",
   template_created: "Created a recurring chore", template_updated: "Updated a recurring chore",
-  task_created: "Created a chore", task_generated: "Generated a recurring chore", task_cancelled: "Cancelled a chore",
+  task_created: "Created a chore", task_generated: "Generated a recurring chore", task_cancelled: "Cancelled a chore", task_deleted: "Deleted a chore", template_deleted: "Deleted a recurring chore",
   availability_saved: "Set availability", availability_ended: "Became available", availability_cancelled: "Cancelled an availability window",
   chore_assigned: "Assigned a chore", chore_replacement_opened: "Opened a replacement offer",
   chore_replacement_escalated: "Escalated a replacement", chore_swap_requested: "Requested a swap",

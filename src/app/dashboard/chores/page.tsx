@@ -13,7 +13,7 @@ import type { RoommateAvailability } from "@/lib/availability";
 import { choreStatuses as statuses, finishedStatuses } from "@/lib/chore-status";
 import { zoneFormats } from "@/lib/format";
 import { getMembership } from "@/lib/households";
-import { cancelChore, createChore, saveTemplate } from "./actions";
+import { cancelChore, createChore, deleteChore, deleteTemplate, saveTemplate } from "./actions";
 import { AssignmentControls, type AssignmentEvent, type ReplacementOffer } from "./assignment-controls";
 import { ChoreFields } from "./chore-fields";
 
@@ -32,7 +32,7 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
   const zone = membership.time_zone;
   const fmt = zoneFormats(zone);
   let taskQuery = client.from("tasks")
-    .select("id, name, description, category, priority, effort_points, scheduled_on, due_at, status, assigned_to")
+    .select("id, name, description, category, priority, effort_points, scheduled_on, due_at, status, assigned_to, recurrence")
     .eq("household_id", id);
   const now = new Date();
   if (status === "overdue") taskQuery = taskQuery.lt("due_at", now.toISOString()).not("status", "in", "(submitted,approved,cancelled)");
@@ -152,6 +152,15 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
                         <div className="disclosure-body"><ActionForm action={cancelChore.bind(null, id, task.id)} label="Confirm cancellation" danger small>{null}</ActionForm></div>
                       </details>
                     )}
+                    {admin && task.recurrence === "ad_hoc" && task.status !== "approved" && (
+                      <details className="disclosure disclosure-quiet">
+                        <summary>Delete this chore</summary>
+                        <div className="disclosure-body">
+                          <p className="hint mb-2">Created by mistake? This removes it for everyone, along with its assignment and any notifications. It can’t be undone.</p>
+                          <ActionForm action={deleteChore.bind(null, id, task.id)} label="Delete chore" danger small>{null}</ActionForm>
+                        </div>
+                      </details>
+                    )}
                   </div>
                 </li>
               );
@@ -196,9 +205,18 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
                 </span>
                 {admin && (
                   <Modal label="Edit" title="Edit recurring chore" kind="link">
-                    <ActionForm action={saveTemplate.bind(null, id, template.id)} label="Save changes">
-                      <ChoreFields today={today} recurring template={template} roommates={people} order={orders.get(template.id)} />
-                    </ActionForm>
+                    <div className="grid gap-4">
+                      <ActionForm action={saveTemplate.bind(null, id, template.id)} label="Save changes">
+                        <ChoreFields today={today} recurring template={template} roommates={people} order={orders.get(template.id)} />
+                      </ActionForm>
+                      <details className="disclosure disclosure-quiet">
+                        <summary>Delete this recurring chore</summary>
+                        <div className="disclosure-body">
+                          <p className="hint mb-2">Created by mistake? This removes it and every chore it already created. If any of them were completed, pause it instead.</p>
+                          <ActionForm action={deleteTemplate.bind(null, id, template.id)} label="Delete recurring chore" danger small>{null}</ActionForm>
+                        </div>
+                      </details>
+                    </div>
                   </Modal>
                 )}
               </li>

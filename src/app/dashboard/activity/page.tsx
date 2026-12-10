@@ -13,6 +13,7 @@ const expenseEvents = new Set(["expense_created", "expense_updated"]);
 const settlementEvents = new Set(["settlement_requested", "settlement_cancelled", "settled"]);
 
 function activityLink(type: string, id: string) {
+  if (type === "task_deleted" || type === "template_deleted") return null;
   if (expenseEvents.has(type)) return `/dashboard/expenses/${id}`;
   if (settlementEvents.has(type)) return `/dashboard/expenses#settlement-${id}`;
   if (type === "grocery_purchased") return `/dashboard/groceries?state=purchased#trip-${id}`;
