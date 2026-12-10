@@ -571,3 +571,17 @@ test("administrators delete mistaken chores, and their housekeeping stays out of
   }
   assert.ok(seenByRoommate.includes("task_created") && seenByRoommate.includes("member_joined"), "everyday activity stays visible");
 });
+
+test("a roommate can record a payment or request one after a rent split", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer, memberFour, memberFive]);
+  const everyone = [admin, newcomer, memberFour, memberFive];
+  const shares = JSON.stringify(everyone.map((member_id) => ({ member_id, basis: 1 })));
+  await asUser(sql, memberFive, "select public.save_household_expense($1, $2, null, 'Rent', 'Rent', 2550000, $3, current_date, 'equal', $4::jsonb, null)",
+    [home, randomUUID(), memberFive, shares]);
+  const paid = randomUUID();
+  await asUser(sql, admin, "select public.record_settlement($1, $2, $3, $4, 637500, false)", [home, paid, admin, memberFive]);
+  const asked = randomUUID();
+  await asUser(sql, memberFive, "select public.record_settlement($1, $2, $3, $4, 637500, true)", [home, asked, newcomer, memberFive]);
+  await asUser(sql, newcomer, "select public.resolve_settlement($1, $2, true)", [home, asked]);
+  assert.deepEqual(await asUser(sql, admin, "select state from public.settlements order by created_at, id"), [{ state: "completed" }, { state: "completed" }]);
+});
