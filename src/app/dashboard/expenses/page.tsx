@@ -24,21 +24,21 @@ export default async function Expenses({ searchParams }: { searchParams: Promise
   if (!membership) redirect("/dashboard");
   const home = membership.household_id;
   const admin = membership.role === "admin";
-  const [household, members, expenses, result, payments, categoryResult] = await Promise.all([
-    client.from("households").select("time_zone").eq("id", home).single(),
-    householdMembers(client, home),
+  const memberPayments = householdMembers(client, home).then(async (members) => ({
+    members,
+    profiles: await client.from("profiles").select("id,upi_id").in("id", members.map((member) => member.id)),
+  }));
+  const [{ members, profiles }, expenses, result, payments, categoryResult, billResult] = await Promise.all([
+    memberPayments,
     client.from("expenses").select("id,description,category,payer_id,total_paise,purchased_on")
       .eq("household_id", home).order("purchased_on", { ascending: false }).order("created_at", { ascending: false }).limit(50),
     client.rpc("household_balances", { target_household: home }),
     client.from("settlements").select("id,sender_id,receiver_id,amount_paise,state,recorded_by,created_at")
       .eq("household_id", home).order("created_at", { ascending: false }).limit(50),
     client.from("expense_categories").select("name,enabled").eq("household_id", home).order("name"),
-  ]);
-  if (household.error || expenses.error || result.error || payments.error || categoryResult.error) throw new Error("Could not load finances.");
-  const [profiles, billResult] = await Promise.all([
-    client.from("profiles").select("id,upi_id").in("id", members.map((member) => member.id)),
     client.from("recurring_bills").select("id,name,category,amount_paise,payer_id,due_day,member_ids,active").eq("household_id", home).order("due_day"),
   ]);
+  if (expenses.error || result.error || payments.error || categoryResult.error) throw new Error("Could not load finances.");
   if (profiles.error || billResult.error) throw new Error("Could not load payment details.");
   const upiOf = (person: string) => profiles.data.find((entry) => entry.id === person)?.upi_id ?? null;
   const myUpi = upiOf(userId);
@@ -47,7 +47,7 @@ export default async function Expenses({ searchParams }: { searchParams: Promise
   const balances = result.data as { member_id: string; net_paise: number }[];
   const name = (id: string) => members.find((member) => member.id === id)?.name ?? "Former roommate";
   const suggestions = simplifyBalances(balances);
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: household.data.time_zone, dateStyle: "short" }).format(new Date());
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: membership.time_zone, dateStyle: "short" }).format(new Date());
   const expenseId = randomUUID();
   // One id per suggested payment, so tapping Paid twice records it once.
   const paymentIds = new Map(suggestions.map((entry) => [`${entry.sender}-${entry.receiver}`, { paid: randomUUID(), other: randomUUID() }]));

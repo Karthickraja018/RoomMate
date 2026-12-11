@@ -1,9 +1,11 @@
 import { LogOut } from "lucide-react";
+import { Suspense } from "react";
 import { PushPrompt } from "@/components/push-settings";
 import { SignOutForm } from "@/components/sign-out-form";
 import { AppNav, InboxBell } from "@/components/app-nav";
 import { Brand } from "@/components/brand";
 import { requireIdentity } from "@/lib/auth";
+import { getNoticePreferences } from "@/lib/dashboard-data";
 import { getMembership } from "@/lib/households";
 import { defaultNoticePreferences, type NoticePreferences } from "@/lib/notification-preferences";
 import { Toaster } from "@/components/toaster";
@@ -15,13 +17,6 @@ export const dynamic = "force-dynamic";
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { client, email, userId } = await requireIdentity();
   const membership = await getMembership();
-  const live = membership ? await Promise.all([
-    client.from("notification_preferences").select("tone,sound,quiet_start,quiet_end,cooldown_minutes")
-      .eq("household_id", membership.household_id).eq("member_id", userId).maybeSingle(),
-    client.from("chore_notifications").select("id", { count: "exact", head: true })
-      .eq("household_id", membership.household_id).eq("recipient_id", userId).is("read_at", null),
-  ]) : null;
-  const unread = live?.[1].count ?? 0;
 
   const signOutForm = (
     <SignOutForm className="grid gap-2">
@@ -44,21 +39,44 @@ export default async function DashboardLayout({ children }: { children: React.Re
     );
   }
 
+  const unread = client.from("chore_notifications").select("id", { count: "exact", head: true })
+    .eq("household_id", membership.household_id).eq("recipient_id", userId).is("read_at", null)
+    .then(({ count }) => count ?? 0);
+
   return (
     <>
       <Toaster />
-      <AppNav unread={unread}>{signOutForm}</AppNav>
+      <AppNav inboxBadge={<Suspense fallback={null}><InboxBadge count={unread} /></Suspense>}>{signOutForm}</AppNav>
       <div className="app-body">
         <header className="app-top">
-          <div className="app-top-inner"><Brand href="/dashboard" /><InboxBell unread={unread} /></div>
+          <div className="app-top-inner">
+            <Brand href="/dashboard" />
+            <Suspense fallback={<InboxBell unread={0} />}><DashboardInboxBell count={unread} /></Suspense>
+          </div>
         </header>
         <main className="page">
           <PushPrompt />
-          {live && <HouseholdLive member={userId} household={membership.household_id}
-            preferences={(live[0].data ?? defaultNoticePreferences) as NoticePreferences} zone={membership.time_zone} />}
+          <Suspense fallback={null}>
+            <DashboardHouseholdLive household={membership.household_id} zone={membership.time_zone} />
+          </Suspense>
           {children}
         </main>
       </div>
     </>
   );
+}
+
+async function InboxBadge({ count }: { count: PromiseLike<number> }) {
+  const unread = await count;
+  return unread > 0 ? <span className="badge" aria-label={`${unread} unread`}>{unread > 9 ? "9+" : unread}</span> : null;
+}
+
+async function DashboardInboxBell({ count }: { count: PromiseLike<number> }) {
+  return <InboxBell unread={await count} />;
+}
+
+async function DashboardHouseholdLive({ household, zone }: { household: string; zone: string }) {
+  const { client, userId } = await requireIdentity();
+  const { data } = await getNoticePreferences(client, household, userId);
+  return <HouseholdLive member={userId} household={household} preferences={(data ?? defaultNoticePreferences) as NoticePreferences} zone={zone} />;
 }

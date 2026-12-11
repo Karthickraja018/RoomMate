@@ -27,10 +27,9 @@ function useActive() {
 }
 
 /** Bottom tab bar on phones, left rail on large screens. Rare destinations live under More. */
-export function AppNav({ unread, children }: { unread: number; children?: ReactNode }) {
+export function AppNav({ inboxBadge, children }: { inboxBadge: ReactNode; children?: ReactNode }) {
   const active = useActive();
   const moreActive = more.some(({ href }) => active(href)) || active("/dashboard/more", true);
-  const count = unread > 9 ? "9+" : String(unread);
 
   return (
     <>
@@ -55,7 +54,7 @@ export function AppNav({ unread, children }: { unread: number; children?: ReactN
         {more.map(({ href, label, Icon }) => (
           <Link key={href} href={href} className="rail-link" aria-current={active(href) ? "page" : undefined}>
             <Icon size={20} aria-hidden="true" />{label}
-            {label === "Inbox" && unread > 0 && <span className="badge" aria-label={`${unread} unread`}>{count}</span>}
+            {label === "Inbox" && inboxBadge}
           </Link>
         ))}
         <div className="mt-auto pt-6">{children}</div>

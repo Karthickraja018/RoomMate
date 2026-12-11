@@ -5,6 +5,7 @@ import { ActionForm } from "@/components/action-form";
 import { PageHead } from "@/components/page-head";
 import { PushSetup } from "@/components/push-settings";
 import { requireIdentity } from "@/lib/auth";
+import { getNoticePreferences } from "@/lib/dashboard-data";
 import { getMembership } from "@/lib/households";
 import { linkedRecord, plainEvents, tamil, titles } from "@/lib/notice-text";
 import { defaultNoticePreferences, type NoticePreferences } from "@/lib/notification-preferences";
@@ -17,17 +18,15 @@ export default async function InboxPage() {
   const membership = await getMembership();
   if (!membership) redirect("/dashboard");
   const id = membership.household_id;
-  const [household, inbox, preferences] = await Promise.all([
-    client.from("households").select("time_zone").eq("id", id).single(),
+  const [inbox, preferences] = await Promise.all([
     client.from("chore_notifications").select("id, task_id, record_id, event_type, message, created_at, read_at, tasks(name)")
       .eq("household_id", id).eq("recipient_id", userId).order("created_at", { ascending: false }).limit(50),
-    client.from("notification_preferences").select("tone,sound,quiet_start,quiet_end,cooldown_minutes")
-      .eq("household_id", id).eq("member_id", userId).maybeSingle(),
+    getNoticePreferences(client, id, userId),
   ]);
-  if (household.error || inbox.error || preferences.error) throw new Error("Could not load inbox.");
+  if (inbox.error || preferences.error) throw new Error("Could not load inbox.");
   const prefs = (preferences.data ?? defaultNoticePreferences) as NoticePreferences;
   const format = new Intl.DateTimeFormat("en-IN", {
-    timeZone: household.data.time_zone, dateStyle: "medium", timeStyle: "short",
+    timeZone: membership.time_zone, dateStyle: "medium", timeStyle: "short",
   });
   const notifications = inbox.data;
   const unread = notifications.filter((note) => !note.read_at).length;
@@ -78,7 +77,7 @@ export default async function InboxPage() {
                 </select>
               </label>
               <label className="check"><input type="checkbox" name="sound" defaultChecked={prefs.sound} /> Play notification sounds</label>
-              <p className="muted text-sm">Quiet hours mute sounds and make notifications arrive silently in {household.data.time_zone}.</p>
+              <p className="muted text-sm">Quiet hours mute sounds and make notifications arrive silently in {membership.time_zone}.</p>
               <div className="form-grid">
                 <label className="field">Quiet from<input name="start" type="time" defaultValue={prefs.quiet_start?.slice(0, 5)} /></label>
                 <label className="field">Quiet until<input name="end" type="time" defaultValue={prefs.quiet_end?.slice(0, 5)} /></label>

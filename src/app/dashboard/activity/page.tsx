@@ -38,15 +38,14 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   let activity = client.from("household_activity").select("id,actor_id,event_type,record_id,created_at,details")
     .eq("household_id", home);
   if (mine) activity = activity.eq("actor_id", userId);
-  const [household, members, events, metricsResult] = await Promise.all([
-    client.from("households").select("time_zone").eq("id", home).single(),
+  const [members, events, metricsResult] = await Promise.all([
     householdMembers(client, home),
     activity.order("created_at", { ascending: false }).order("id", { ascending: false }).range(start, start + pageSize),
     mine ? null : client.rpc("household_activity_metrics", { home }),
   ]);
-  if (household.error || events.error || metricsResult?.error) throw new Error("Could not load activity.");
+  if (events.error || metricsResult?.error) throw new Error("Could not load activity.");
   const metrics = metricsResult?.data as Metrics | undefined;
-  const format = new Intl.DateTimeFormat("en-IN", { timeZone: household.data.time_zone, dateStyle: "medium", timeStyle: "short" });
+  const format = new Intl.DateTimeFormat("en-IN", { timeZone: membership.time_zone, dateStyle: "medium", timeStyle: "short" });
   const href = (target: number) => `/dashboard/activity?page=${target}${mine ? "&scope=mine" : ""}`;
 
   return (

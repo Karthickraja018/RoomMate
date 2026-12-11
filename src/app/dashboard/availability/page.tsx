@@ -15,18 +15,17 @@ export default async function AvailabilityPage() {
   const member = await getMembership();
   if (!member) redirect("/dashboard");
   const id = member.household_id;
-  const [household, roommates, periods] = await Promise.all([
-    client.from("households").select("time_zone").eq("id", id).single(),
+  const [roommates, periods] = await Promise.all([
     client.rpc("household_availability", { target_household: id }),
     client.from("member_availability")
       .select("id, state, starts_at, ends_at, reason, ended_early_at, cancelled_at")
       .eq("household_id", id).eq("member_id", userId).order("starts_at", { ascending: false }).limit(100),
   ]);
-  if (household.error || roommates.error || periods.error) throw new Error("Could not load availability.");
+  if (roommates.error || periods.error) throw new Error("Could not load availability.");
 
   const roster = roommates.data as RoommateAvailability[];
   const self = roster.find((roommate) => roommate.member_id === userId);
-  const zone = household.data.time_zone;
+  const zone = member.time_zone;
   const format = new Intl.DateTimeFormat("en-IN", { timeZone: zone, dateStyle: "medium", timeStyle: "short" });
   const now = new Date().getTime();
 

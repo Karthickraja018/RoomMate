@@ -1,5 +1,6 @@
 import { ChevronRight, House, Plus, ShoppingBasket, Wallet } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
 import { ActionForm } from "@/components/action-form";
 import { Avatar } from "@/components/avatar";
 import { StatusChip } from "@/components/status-chip";
@@ -57,31 +58,26 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   const householdId = membership.household_id;
   const fmt = zoneFormats(membership.time_zone);
-  const [household, people, progress, balances, recent, today, mine] = await Promise.all([
-    client.from("households").select("name").eq("id", householdId).single(),
+  const progress = client.rpc("household_report", { home: householdId, period: "week" })
+    .then(({ data, error }) => ({ report: data as HouseholdReport | null, error }));
+  const setup = membership.role === "admin" ? Promise.all([
+    client.from("task_templates").select("id", { count: "exact", head: true }).eq("household_id", householdId),
+    client.from("recurring_bills").select("id", { count: "exact", head: true }).eq("household_id", householdId),
+  ]) : null;
+  const [people, balance, recent, today, mine, setupCounts] = await Promise.all([
     householdMembers(client, householdId),
-    client.rpc("household_report", { home: householdId, period: "week" }),
-    client.rpc("household_balances", { target_household: householdId }),
+    client.rpc("household_balances", { target_household: householdId }).select("net_paise").eq("member_id", userId).maybeSingle(),
     client.from("household_activity").select("id,event_type,created_at,actor_id").eq("household_id", householdId)
       .order("created_at", { ascending: false }).limit(4),
     client.from("tasks").select("id,name,status,due_at,assigned_to,effort_points").eq("household_id", householdId)
       .eq("scheduled_on", fmt.today).neq("status", "cancelled").order("due_at").limit(12),
     client.from("tasks").select("id,name,status,due_at,effort_points").eq("household_id", householdId)
       .eq("assigned_to", userId).in("status", workStatuses).order("due_at").limit(8),
+    setup,
   ]);
-  if (household.error || progress.error || balances.error || recent.error) throw new Error("Could not load household.");
+  if (balance.error || recent.error) throw new Error("Could not load household.");
   if (today.error || mine.error) throw new Error("Could not load today's chores.");
-  const isAdmin = membership.role === "admin";
-  const setup = isAdmin
-    ? await Promise.all([
-        client.from("household_members").select("user_id", { count: "exact", head: true }).eq("household_id", householdId).eq("active", true),
-        client.from("task_templates").select("id", { count: "exact", head: true }).eq("household_id", householdId),
-        client.from("recurring_bills").select("id", { count: "exact", head: true }).eq("household_id", householdId),
-      ])
-    : null;
-  const report = progress.data as HouseholdReport | null;
-  const me = report?.roommates.find((member) => member.id === userId);
-  const net = (balances.data as { member_id: string; net_paise: number }[]).find(({ member_id }) => member_id === userId)?.net_paise ?? 0;
+  const net = balance.data?.net_paise ?? 0;
   const name = (id: string | null) => (id ? people.find((person) => person.id === id)?.name ?? "Former roommate" : null);
   const now = new Date().getTime();
   const balanceTone = net > 0 ? "tone-ok" : net < 0 ? "tone-bad" : "";
@@ -92,11 +88,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <header className="page-head">
         <div>
           <h1 className="page-title">{fmt.greeting}, {firstName}</h1>
-          <p className="page-sub">{fmt.heading} · {household.data.name}</p>
+          <p className="page-sub">{fmt.heading} · {membership.name}</p>
         </div>
       </header>
-      {setup && !setup.some((result) => result.error) && (
-        <SetupPanel householdId={householdId} members={setup[0].count ?? 0} chores={setup[1].count ?? 0} bills={setup[2].count ?? 0} />
+      {setupCounts && !setupCounts.some((result) => result.error) && (
+        <SetupPanel householdId={householdId} members={people.filter((person) => person.active).length}
+          chores={setupCounts[0].count ?? 0} bills={setupCounts[1].count ?? 0} />
       )}
       <div className="mb-5 grid grid-cols-2 gap-3 sm:max-w-md">
         <Link href="/dashboard/groceries?add=1" className="button"><ShoppingBasket size={18} aria-hidden="true" />Add grocery</Link>
@@ -159,23 +156,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <ChevronRight size={20} aria-hidden="true" />
           </Link>
 
-          {report && (
-            <section className="panel">
-              <h2 className="section-title mb-3">This week</h2>
-              <div className="mb-3 flex items-center justify-between gap-3 rounded-xl bg-[var(--soft)] px-3 py-3">
-                <span><span className="row-meta block">Your points</span><span className="font-bold">{me?.points ?? 0} approved</span></span>
-                <Tally count={me?.points ?? 0} draw />
-              </div>
-              <dl className="tiles">
-                {[
-                  { label: "Pending", value: report.counts.pending, tone: "" },
-                  { label: "Overdue", value: report.counts.overdue, tone: report.counts.overdue ? "tile-bad" : "" },
-                  { label: "Need a replacement", value: report.counts.needs_cover, tone: report.counts.needs_cover ? "tile-warn" : "" },
-                ].map(({ label, value, tone }) => <div className={`tile ${tone}`} key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-              </dl>
-              <Link className="text-link mt-3 inline-block text-sm" href="/dashboard/contributions">See who’s done what</Link>
-            </section>
-          )}
+          <Suspense fallback={<div className="skeleton h-52" role="status" aria-label="Loading weekly totals" />}>
+            <WeeklySummary progress={progress} userId={userId} />
+          </Suspense>
 
           <section>
             <div className="section-head"><h2 className="section-title">Lately</h2>
@@ -195,5 +178,33 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       </div>
     </>
+  );
+}
+
+async function WeeklySummary({ progress, userId }: {
+  progress: PromiseLike<{ report: HouseholdReport | null; error: unknown }>;
+  userId: string;
+}) {
+  const { report, error } = await progress;
+  if (error) throw new Error("Could not load weekly totals.");
+  if (!report) return null;
+  const points = report.roommates.find((member) => member.id === userId)?.points ?? 0;
+
+  return (
+    <section className="panel">
+      <h2 className="section-title mb-3">This week</h2>
+      <div className="mb-3 flex items-center justify-between gap-3 rounded-xl bg-[var(--soft)] px-3 py-3">
+        <span><span className="row-meta block">Your points</span><span className="font-bold">{points} approved</span></span>
+        <Tally count={points} draw />
+      </div>
+      <dl className="tiles">
+        {[
+          { label: "Pending", value: report.counts.pending, tone: "" },
+          { label: "Overdue", value: report.counts.overdue, tone: report.counts.overdue ? "tile-bad" : "" },
+          { label: "Need a replacement", value: report.counts.needs_cover, tone: report.counts.needs_cover ? "tile-warn" : "" },
+        ].map(({ label, value, tone }) => <div className={`tile ${tone}`} key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      </dl>
+      <Link className="text-link mt-3 inline-block text-sm" href="/dashboard/contributions">See who’s done what</Link>
+    </section>
   );
 }

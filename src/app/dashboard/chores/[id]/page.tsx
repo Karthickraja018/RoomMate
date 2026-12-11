@@ -29,7 +29,7 @@ export default async function ChoreDetails({ params }: { params: Promise<{ id: s
     client.rpc("household_availability", { target_household: id }),
     client.from("chore_swaps").select("id,requested_by,requested_from,status")
       .eq("household_id", id).eq("task_id", taskId).order("created_at", { ascending: false }).limit(30),
-    client.from("chore_submissions").select("id,round,submitted_by,notes,evidence_path,verification_mode,state")
+    client.from("chore_submissions").select("id,round,submitted_by,notes,evidence_path,verification_mode,state,chore_votes(reviewer_id,decision,reason)")
       .eq("household_id", id).eq("task_id", taskId).order("round", { ascending: false }).limit(30),
     client.from("shopping_trips").select("id").eq("household_id", id).eq("task_id", taskId).maybeSingle(),
     client.from("grocery_items").select("id,name,quantity,unit,state,picked_at").eq("household_id", id).eq("requested_for_task", taskId)
@@ -42,9 +42,6 @@ export default async function ChoreDetails({ params }: { params: Promise<{ id: s
   const roster = rosterResult.data as RoommateAvailability[];
   const names = new Map(roster.map((member) => [member.member_id, member.display_name]));
   const name = (member: string) => names.get(member) ?? "Former roommate";
-  const voting = reviews.data.length ? await client.from("chore_votes").select("submission_id,reviewer_id,decision,reason")
-    .eq("household_id", id).in("submission_id", reviews.data.map(({ id }) => id)) : null;
-  if (voting?.error) throw new Error("Could not load review votes.");
   const paths = reviews.data.flatMap(({ evidence_path }) => evidence_path ? [evidence_path] : []);
   const photos = paths.length ? await client.storage.from("chore-evidence").createSignedUrls(paths, 300, { download: true }) : null;
   const photoLinks = new Map(photos?.data?.map((photo) => [photo.path, photo.signedUrl]));
@@ -145,7 +142,7 @@ export default async function ChoreDetails({ params }: { params: Promise<{ id: s
           {reviews.data.length === 0 && <p className="muted text-sm">Nobody has marked this chore as done yet.</p>}
           <ul className="rows">
             {reviews.data.map((review) => {
-              const votes = voting?.data?.filter(({ submission_id }) => submission_id === review.id) ?? [];
+              const votes = review.chore_votes;
               const photo = photoLinks.get(review.evidence_path);
               const active = new Set(roster.map(({ member_id }) => member_id));
               const needed = review.verification_mode === "single" ? 1 : Math.floor(roster.filter(({ member_id }) => member_id !== review.submitted_by).length / 2) + 1;

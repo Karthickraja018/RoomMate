@@ -23,16 +23,15 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
   const home = membership.household_id;
   const query = await searchParams;
   const view = query.state === "purchased" ? "purchased" : "pending";
-  const [household, members, list, work, trips] = await Promise.all([
-    client.from("households").select("time_zone").eq("id", home).single(),
+  const [members, list, work, trips] = await Promise.all([
     householdMembers(client, home),
     client.from("grocery_items").select("id,name,category,quantity,unit,urgent,notes,estimate_paise,state,created_by,requested_for_task,picked_at,picked_quantity,picked_price_paise")
       .eq("household_id", home).eq("state", "pending").order("urgent", { ascending: false }).order("created_at", { ascending: false }).limit(100),
     client.rpc("current_grocery_work", { home }).maybeSingle(),
-    client.from("shopping_trips").select("id,task_id,expense_id,buyer_id,purchased_on,total_paise,shopping_trip_items(item_id,name,unit,actual_quantity,price_paise)")
-      .eq("household_id", home).order("created_at", { ascending: false }).limit(30),
+    view === "purchased" ? client.from("shopping_trips").select("id,task_id,expense_id,buyer_id,purchased_on,total_paise,shopping_trip_items(item_id,name,unit,actual_quantity,price_paise)")
+      .eq("household_id", home).order("created_at", { ascending: false }).limit(30) : null,
   ]);
-  if (household.error || list.error || work.error || trips.error) throw new Error("Could not load groceries.");
+  if (list.error || work.error || trips?.error) throw new Error("Could not load groceries.");
   const items = list.data as GroceryItem[];
   const shopper = work.data as { task_id: string; requested_by: string; assignee: string | null; status: string; due_at: string; replacement: boolean } | null;
   const ownChore = shopper?.assignee === userId;
@@ -42,7 +41,7 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
   const ticked = items.filter((item) => item.picked_at);
   const spent = ticked.reduce((sum, item) => sum + (item.picked_price_paise ?? 0), 0);
   const canClaim = shopper?.status === "available" && shopper.requested_by !== userId && !shopper.replacement;
-  const zone = household.data.time_zone;
+  const zone = membership.time_zone;
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: zone, dateStyle: "short" }).format(new Date());
   const format = new Intl.DateTimeFormat("en-IN", { timeZone: zone, dateStyle: "medium", timeStyle: "short" });
   const name = (person: string) => members.find((entry) => entry.id === person)?.name ?? "Former roommate";
@@ -98,7 +97,7 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
                 </li>
               ))}
             </ul>
-          </> : <>
+          </> : trips && <>
             {!trips.data.length && <p className="panel muted text-sm">No purchases recorded yet.</p>}
             <ul className="panel panel-flush rows">{trips.data.map((trip) => (
               <li key={trip.id} id={`trip-${trip.id}`} className="scroll-mt-20">

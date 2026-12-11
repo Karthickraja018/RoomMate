@@ -6,12 +6,13 @@ export const starterZones = ["Asia/Kolkata", "UTC", "Asia/Singapore", "Asia/Duba
 export const getMembership = cache(async () => {
   const { client, userId } = await requireIdentity();
   const { data, error } = await client.from("household_members")
-    .select("household_id, role, households(time_zone)")
+    .select("household_id, role, households(name, time_zone)")
     .eq("user_id", userId)
     .eq("active", true)
     .maybeSingle();
   if (error) throw new Error("Could not load household membership.");
   if (!data) return null;
   const household = Array.isArray(data.households) ? data.households[0] : data.households;
-  return { household_id: data.household_id as string, role: data.role as string, time_zone: (household?.time_zone as string | undefined) ?? "UTC" };
+  if (!household) throw new Error("Could not load household.");
+  return { household_id: data.household_id, role: data.role, name: household.name, time_zone: household.time_zone };
 });

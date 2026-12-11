@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { Suspense } from "react";
 import { z } from "zod";
 import { ActionForm } from "@/components/action-form";
 import { Modal } from "@/components/modal";
@@ -36,8 +37,6 @@ export default async function ExpenseDetails({ params }: { params: Promise<{ id:
   const expense = record.data;
   if (!expense) notFound();
   const method = expense.split_method as SplitMethod;
-  const receipt = expense.receipt_path
-    ? await client.storage.from("expense-receipts").createSignedUrl(expense.receipt_path, 300, { download: true }) : null;
   const name = (member: string) => members.find((entry) => entry.id === member)?.name ?? "Former roommate";
   const canEdit = membership.role === "admin" || [expense.created_by, expense.payer_id].includes(userId);
 
@@ -68,7 +67,7 @@ export default async function ExpenseDetails({ params }: { params: Promise<{ id:
               </li>)}
             </ul>
             <div className="mt-2 flex flex-wrap gap-x-4">
-              {receipt?.data && <a className="text-link text-sm" href={receipt.data.signedUrl}>Download receipt</a>}
+              {expense.receipt_path && <Suspense fallback={null}><ReceiptLink path={expense.receipt_path} /></Suspense>}
               {trip.data && <Link className="text-link text-sm" href={`/dashboard/groceries?state=purchased#trip-${trip.data.id}`}>See the shopping trip</Link>}
             </div>
           </section>
@@ -85,4 +84,10 @@ export default async function ExpenseDetails({ params }: { params: Promise<{ id:
       </div>
     </>
   );
+}
+
+async function ReceiptLink({ path }: { path: string }) {
+  const { client } = await requireIdentity();
+  const { data } = await client.storage.from("expense-receipts").createSignedUrl(path, 300, { download: true });
+  return data ? <a className="text-link text-sm" href={data.signedUrl}>Download receipt</a> : null;
 }
