@@ -7,7 +7,8 @@ import { Avatar } from "@/components/avatar";
 import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { getMembership } from "@/lib/households";
-import { createInvitation, createShareLink, manageMember, saveSettings, updateName } from "../actions";
+import { featureKeys, householdFeatures } from "@/lib/household-features";
+import { createInvitation, createShareLink, manageMember, saveHouseholdFeatures, saveSettings, updateName } from "../actions";
 import { TimeZone } from "../time-zone-field";
 
 export const metadata = { title: "Household" };
@@ -17,7 +18,7 @@ export default async function HouseholdPage() {
   const membership = await getMembership();
   if (!membership) redirect("/dashboard");
   const householdId = membership.household_id;
-  const isAdmin = membership.role === "admin";
+  const isAdmin = membership.adminView;
   const [profile, household, roster] = await Promise.all([
     client.from("profiles").select("display_name").eq("id", userId).single(),
     client.from("households").select("name, time_zone, verification_mode, replacement_minutes").eq("id", householdId).single(),
@@ -28,7 +29,9 @@ export default async function HouseholdPage() {
 
   return (
     <>
-      <PageHead title={household.data.name} sub={`${activeCount} of 6 roommates · ${household.data.time_zone}`} />
+      <PageHead title={household.data.name} sub={`${activeCount} of 6 roommates · ${household.data.time_zone}`}>
+        {isAdmin && <a className="button button-secondary button-small" href="#features">Manage features</a>}
+      </PageHead>
       <div className="split">
         <div className="stack">
           <section>
@@ -89,11 +92,11 @@ export default async function HouseholdPage() {
               })}
             </ul>
           </section>
-          <Link href="/dashboard/availability" className="panel row-main">
+          {!membership.disabledFeatures.includes("availability") && <Link href="/dashboard/availability" className="panel row-main">
             <CalendarClock size={22} aria-hidden="true" />
             <span className="grow"><span className="row-title block">Your availability</span><span className="row-meta block">Mark yourself busy, out, or on leave</span></span>
             <ChevronRight size={20} className="muted" aria-hidden="true" />
-          </Link>
+          </Link>}
         </div>
         <div className="stack">
           <section className="panel">
@@ -102,6 +105,24 @@ export default async function HouseholdPage() {
               <label className="field">Display name<input name="name" defaultValue={profile.data.display_name} required minLength={2} maxLength={60} /></label>
             </ActionForm>
           </section>
+          {isAdmin && (
+            <section id="features" className="panel scroll-mt-24">
+              <h2 className="section-title">Household features</h2>
+              <p className="hint mt-1 mb-4">Choose what your flat uses. Turning a feature off hides its records until you turn it back on.</p>
+              <ActionForm action={saveHouseholdFeatures} label="Save features" toast>
+                <fieldset className="feature-options">
+                  <legend className="sr-only">Available features</legend>
+                  {featureKeys.map((feature) => (
+                    <label className="check feature-option" key={feature}>
+                      <input type="checkbox" name="features" value={feature} defaultChecked={!membership.disabledFeatures.includes(feature)} />
+                      <span><span className="row-title block">{householdFeatures[feature].label}</span>
+                        <span className="row-meta block">{householdFeatures[feature].description}</span></span>
+                    </label>
+                  ))}
+                </fieldset>
+              </ActionForm>
+            </section>
+          )}
           {isAdmin && (
             <section className="panel">
               <h2 className="section-title mb-3">Household settings</h2>

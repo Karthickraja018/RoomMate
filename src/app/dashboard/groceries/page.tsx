@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { Plus } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
 import { Modal } from "@/components/modal";
@@ -9,7 +8,7 @@ import { SplitFields } from "@/components/split-fields";
 import { requireIdentity } from "@/lib/auth";
 import { householdMembers } from "@/lib/dashboard-data";
 import { amountInput, money } from "@/lib/finance";
-import { getMembership } from "@/lib/households";
+import { requireHouseholdFeature } from "@/lib/households";
 import { claimShopping, recordTrip, removeItem, requestShopping, saveItem } from "./actions";
 import { ItemFields, type GroceryItem } from "./item-fields";
 import { ChecklistRow } from "./shopping-checklist";
@@ -18,9 +17,9 @@ export const metadata = { title: "Groceries" };
 
 export default async function Groceries({ searchParams }: { searchParams: Promise<{ state?: string; add?: string }> }) {
   const { client, userId } = await requireIdentity();
-  const membership = await getMembership();
-  if (!membership) redirect("/dashboard");
+  const membership = await requireHouseholdFeature("groceries");
   const home = membership.household_id;
+  const showCosts = !membership.disabledFeatures.includes("expenses");
   const query = await searchParams;
   const view = query.state === "purchased" ? "purchased" : "pending";
   const [members, list, work, trips] = await Promise.all([
@@ -56,7 +55,7 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
       <PageHead title="Groceries" sub={view === "pending" ? (items.length ? `${items.length} on the list${items.some((item) => item.urgent) ? `, ${items.filter((item) => item.urgent).length} urgent` : ""}` : "The list is empty") : "Past shopping trips"}>
         {view === "pending" && (
           <Modal label="Add item" title="Add to the shopping list" kind="primary" icon={<Plus size={18} aria-hidden="true" />} defaultOpen={query.add === "1"}>
-            <ActionForm action={saveItem.bind(null, home, null)} label="Add to list"><ItemFields focus /></ActionForm>
+            <ActionForm action={saveItem.bind(null, home, null)} label="Add to list"><ItemFields focus showCosts={showCosts} /></ActionForm>
           </Modal>
         )}
       </PageHead>
@@ -74,11 +73,11 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
                   <div className="row-main">
                     <div className="grow">
                       {ownChore
-                        ? <ChecklistRow home={home} id={item.id} name={item.name} quantity={item.quantity} unit={item.unit} editable
+                        ? <ChecklistRow key={`${item.id}-${showCosts}`} home={home} id={item.id} name={item.name} quantity={item.quantity} unit={item.unit} editable showCosts={showCosts}
                             picked={Boolean(item.picked_at)} pickedQuantity={item.picked_quantity ?? null} pricePaise={item.picked_price_paise ?? null} />
-                        : <p className="row-title"><ChecklistRow home={home} id={item.id} name={item.name} quantity={item.quantity} unit={item.unit} editable={false}
+                        : <p className="row-title"><ChecklistRow home={home} id={item.id} name={item.name} quantity={item.quantity} unit={item.unit} editable={false} showCosts={showCosts}
                             picked={Boolean(item.picked_at)} pickedQuantity={null} pricePaise={null} /></p>}
-                      {!ownChore && <p className="row-meta">{item.quantity} {item.unit} · {item.category}{item.estimate_paise != null && ` · about ${money(item.estimate_paise)}`}</p>}
+                      {!ownChore && <p className="row-meta">{item.quantity} {item.unit} · {item.category}{showCosts && item.estimate_paise != null && ` · about ${money(item.estimate_paise)}`}</p>}
                       {item.requested_for_task && mealName(item.requested_for_task) && (
                         <p className="row-meta">For <Link className="text-link" href={`/dashboard/chores/${item.requested_for_task}`}>{mealName(item.requested_for_task)}</Link> · asked by {name(item.created_by ?? "")}</p>
                       )}
@@ -89,7 +88,7 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
                   <div className="mt-1">
                     <Modal label="Edit or remove" title={`Edit ${item.name}`} kind="link">
                       <div className="grid gap-4">
-                        <ActionForm action={saveItem.bind(null, home, item.id)} label="Save changes"><ItemFields item={item} /></ActionForm>
+                        <ActionForm action={saveItem.bind(null, home, item.id)} label="Save changes"><ItemFields item={item} showCosts={showCosts} /></ActionForm>
                         <ActionForm action={removeItem.bind(null, home, item.id)} label="Remove from list" danger small>{null}</ActionForm>
                       </div>
                     </Modal>
@@ -102,14 +101,14 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
             <ul className="panel panel-flush rows">{trips.data.map((trip) => (
               <li key={trip.id} id={`trip-${trip.id}`} className="scroll-mt-20">
                 <div className="flex items-baseline justify-between gap-3">
-                  <p className="row-title">{trip.purchased_on}</p><p className="font-bold">{money(trip.total_paise)}</p>
+                  <p className="row-title">{trip.purchased_on}</p>{showCosts && trip.expense_id && <p className="font-bold">{money(trip.total_paise)}</p>}
                 </div>
                 <p className="row-meta">Bought by {name(trip.buyer_id)}</p>
                 <ul className="my-2 space-y-1 text-sm">
-                  {trip.shopping_trip_items.map((line) => <li key={line.item_id} className="flex justify-between gap-3"><span>{line.name} · {line.actual_quantity} {line.unit}</span><span className="muted">{money(line.price_paise)}</span></li>)}
+                  {trip.shopping_trip_items.map((line) => <li key={line.item_id} className="flex justify-between gap-3"><span>{line.name} · {line.actual_quantity} {line.unit}</span>{showCosts && trip.expense_id && <span className="muted">{money(line.price_paise)}</span>}</li>)}
                 </ul>
                 <div className="flex flex-wrap gap-x-4">
-                  <Link className="text-link text-sm" href={`/dashboard/expenses/${trip.expense_id}`}>Expense and receipt</Link>
+                  {showCosts && trip.expense_id && <Link className="text-link text-sm" href={`/dashboard/expenses/${trip.expense_id}`}>Expense and receipt</Link>}
                   <Link className="text-link text-sm" href={`/dashboard/chores/${trip.task_id}`}>Chore review</Link>
                 </div>
               </li>
@@ -128,40 +127,40 @@ export default async function Groceries({ searchParams }: { searchParams: Promis
               )}
               {ownChore && items.length > 0 && (
                 <div className="grid gap-3">
-                  <p className="text-sm">Tick items as you put them in the basket and note what each cost.</p>
-                  <p className="font-bold">{ticked.length} of {items.length} ticked · {money(spent)} spent</p>
+                  <p className="text-sm">{showCosts ? "Tick items as you buy them and note what each cost." : "Tick items as you buy them. Record the trip when you’re finished."}</p>
+                  <p className="font-bold">{ticked.length} of {items.length} bought{showCosts && ` · ${money(spent)} spent`}</p>
                   {ticked.length > 0 ? (
-                    <Modal label={`Add ${ticked.length} ticked item${ticked.length === 1 ? "" : "s"} to expenses`} title="Add this trip to expenses" kind="primary">
-                      <ActionForm action={recordTrip.bind(null, home, tripId, shopper.task_id)} label="Add to expenses and mark chore done">
+                    <Modal label="Record shopping trip" title="Record what you bought" kind="primary">
+                      <ActionForm action={recordTrip.bind(null, home, tripId, shopper.task_id)} label={showCosts ? "Save trip and split cost" : "Save trip and submit chore"}>
                         <fieldset className="fieldset">
-                          <legend>Check the amounts you paid</legend>
+                          <legend>{showCosts ? "Check quantities and costs" : "Check quantities"}</legend>
                           {ticked.map((item) => (
                             <div className="grid gap-1 border-b border-[var(--line)] py-2 last:border-0" key={item.id}>
                               <input type="hidden" name="item" value={item.id} />
                               <p className="font-semibold">{item.name}</p>
-                              <div className="grid grid-cols-2 gap-2">
+                              <div className={showCosts ? "form-grid" : undefined}>
                                 <label className="field">Quantity ({item.unit})
                                   <input name={`quantity-${item.id}`} type="number" inputMode="decimal" min="0.001" step="0.001" required defaultValue={item.picked_quantity ?? item.quantity} />
                                 </label>
-                                <label className="field">Cost in ₹
+                                {showCosts && <label className="field">Cost in ₹
                                   <input name={`price-${item.id}`} type="number" inputMode="decimal" min="0" step="0.01" required defaultValue={item.picked_price_paise != null ? amountInput(item.picked_price_paise) : undefined} />
-                                </label>
+                                </label>}
                               </div>
                             </div>
                           ))}
                         </fieldset>
                         <p className="hint">Items you haven’t ticked stay on the list for the next trip.</p>
                         <details className="more disclosure">
-                          <summary>Date, split and receipt</summary>
+                          <summary>{showCosts ? "Date, split and receipt" : "Shopping date"}</summary>
                           <div className="more-body">
                             <label className="field">Shopping date<input name="date" type="date" required defaultValue={day} /></label>
-                            <SplitFields members={members.filter((member) => member.active)} />
-                            <label className="field">Receipt<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></label>
+                            {showCosts && <SplitFields members={members.filter((member) => member.active)} />}
+                            {showCosts && <label className="field">Receipt<input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></label>}
                           </div>
                         </details>
                       </ActionForm>
                     </Modal>
-                  ) : <p className="hint">Tick at least one item to add it to expenses.</p>}
+                  ) : <p className="hint">Tick at least one item to record this trip.</p>}
                 </div>
               )}
             </>

@@ -19,6 +19,7 @@ export function Toaster() {
     return () => { window.removeEventListener(TOAST_EVENT, show); clearTimeout(timer); };
   }, []);
 
-  if (!message) return null;
-  return <div role="status" aria-live="polite" className="toast"><Check size={18} aria-hidden="true" />{message}</div>;
+  return <div role="status" aria-live="polite" aria-atomic="true">
+    {message && <div className="toast"><Check size={18} className="shrink-0" aria-hidden="true" />{message}</div>}
+  </div>;
 }

@@ -8,12 +8,13 @@ import { pickItem } from "./actions";
 type Props = {
   home: string; id: string; name: string; quantity: number; unit: string;
   picked: boolean; pickedQuantity: number | null; pricePaise: number | null;
+  showCosts: boolean;
   /** Only the roommate on the shopping chore can tick items. */
   editable: boolean;
 };
 
 /** One line of the shopping to-do list: tick it off and note what it cost. */
-export function ChecklistRow({ home, id, name, quantity, unit, picked: initialPicked, pickedQuantity, pricePaise, editable }: Props) {
+export function ChecklistRow({ home, id, name, quantity, unit, picked: initialPicked, pickedQuantity, pricePaise, editable, showCosts }: Props) {
   const [picked, setPicked] = useState(initialPicked);
   const [amount, setAmount] = useState(pricePaise ? amountInput(pricePaise) : "");
   const [saved, setSaved] = useState(pricePaise ? amountInput(pricePaise) : "");
@@ -21,12 +22,13 @@ export function ChecklistRow({ home, id, name, quantity, unit, picked: initialPi
   const [pending, startTransition] = useTransition();
 
   function save(nextPicked: boolean, nextAmount: string) {
+    const previousPicked = picked;
     setError(null);
     startTransition(async () => {
       const result = await pickItem(home, id, nextPicked, pickedQuantity ?? quantity, nextAmount);
       if (result.error) {
         setError(result.error);
-        setPicked(!nextPicked);
+        setPicked(previousPicked);
         return;
       }
       setSaved(nextAmount);
@@ -44,10 +46,10 @@ export function ChecklistRow({ home, id, name, quantity, unit, picked: initialPi
       <div className="flex items-center gap-3">
         <label className="check grow">
           <input type="checkbox" checked={picked} disabled={pending}
-            onChange={(event) => { setPicked(event.target.checked); save(event.target.checked, amount); }} />
+            onChange={(event) => { save(event.target.checked, amount); setPicked(event.target.checked); }} />
           <span className={picked ? "muted line-through" : "font-semibold"}>{name}</span>
         </label>
-        {picked && (
+        {picked && showCosts && (
           <label className="flex shrink-0 items-center gap-1 text-sm">
             <span aria-hidden="true">₹</span>
             <input aria-label={`Amount spent on ${name}`} inputMode="decimal" placeholder="0" value={amount} disabled={pending}

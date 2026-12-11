@@ -2,11 +2,14 @@
 
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { displayName, inviteCode, requireIdentity, siteOrigin } from "@/lib/auth";
 import { decimalUnits } from "@/lib/finance";
+import { featureKeys, isHouseholdFeature } from "@/lib/household-features";
+import { getMembership, memberViewCookie } from "@/lib/households";
 import { starterBillKeys, starterBills, starterChoreKeys, starterChores } from "@/lib/starter-kit";
 
 const household = z.object({
@@ -202,4 +205,31 @@ export async function saveSettings(householdId: string, _: ActionResult, form: F
   if (error) return { error: errorMessage(error.message) };
   revalidatePath("/dashboard"); revalidatePath("/dashboard/household");
   return { message: "Household settings saved." };
+}
+
+export async function setMemberView(enabled: boolean): Promise<ActionResult> {
+  const { userId } = await requireIdentity();
+  const membership = await getMembership();
+  if (!membership?.isAdmin) return { error: "Only an administrator can switch views." };
+  const cookieStore = await cookies();
+  cookieStore.set(memberViewCookie, enabled ? `${membership.household_id}.${userId}` : "", {
+    path: "/dashboard", httpOnly: true, sameSite: "lax", maxAge: enabled ? 60 * 60 * 24 * 30 : 0,
+  });
+  revalidatePath("/dashboard", "layout");
+  return {};
+}
+
+export async function saveHouseholdFeatures(_: ActionResult, form: FormData): Promise<ActionResult> {
+  const { client } = await requireIdentity();
+  const membership = await getMembership();
+  if (!membership?.adminView) return { error: "Switch to Admin view to change household features." };
+  const enabled = form.getAll("features");
+  if (!enabled.every(isHouseholdFeature)) return { error: "Check the selected features and try again." };
+  const { error } = await client.rpc("set_household_features", {
+    target_household: membership.household_id,
+    disabled: featureKeys.filter((feature) => !enabled.includes(feature)),
+  });
+  if (error) return { error: "Couldn’t save household features. Try again." };
+  revalidatePath("/dashboard", "layout");
+  return { message: "Household features saved." };
 }

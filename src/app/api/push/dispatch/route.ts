@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
 import { money } from "@/lib/finance";
+import { eventFeature } from "@/lib/household-features";
 import { linkedRecord, noticeContent } from "@/lib/notice-text";
 import { defaultNoticePreferences, inQuietHours, type NoticePreferences } from "@/lib/notification-preferences";
 import { pushConfigured, sendPush, type PushPayload } from "@/lib/push";
@@ -101,7 +102,7 @@ export async function POST(request: NextRequest) {
     db.from("push_subscriptions").select("endpoint, p256dh, auth, user_id").in("user_id", recipients),
     db.from("notification_preferences").select("household_id, member_id, tone, sound, quiet_start, quiet_end, cooldown_minutes")
       .in("household_id", households).in("member_id", recipients),
-    db.from("households").select("id, time_zone").in("id", households),
+    db.from("households").select("id, time_zone, disabled_features").in("id", households),
   ]);
   if (subscriptions.error || preferences.error || zones.error) {
     await db.from("chore_notifications").update({ pushed_at: null }).in("id", rows.map((row) => row.id));
@@ -110,7 +111,13 @@ export async function POST(request: NextRequest) {
 
   // Money and shopping updates carry no chore, so look up what they were about to put in the message.
   // Extra detail is a nicety. If looking it up fails, still deliver the plain notification.
-  const detail = await recordDetails(db, rows).catch(() => new Map<string, string>());
+  const householdSettings = new Map(zones.data.map((home) => [home.id, home]));
+  const visible = rows.filter((row) => {
+    const home = householdSettings.get(row.household_id);
+    const feature = eventFeature(row.event_type);
+    return home && (!feature || !home.disabled_features.includes(feature));
+  });
+  const detail = await recordDetails(db, visible).catch(() => new Map<string, string>());
 
   const gone = new Set<string>();
   const delivered = new Set<string>();
@@ -119,15 +126,15 @@ export async function POST(request: NextRequest) {
 
   for (const recipient of recipients) {
     const devices = subscriptions.data.filter((device) => device.user_id === recipient);
-    const mine = rows.filter((row) => row.recipient_id === recipient);
-    if (!devices.length) continue;
+    const mine = visible.filter((row) => row.recipient_id === recipient);
+    if (!devices.length || !mine.length) continue;
 
     const messages: { rows: Claimed[]; payload: PushPayload }[] = mine.length > maxIndividual
       ? [{ rows: mine, payload: { title: `${mine.length} new updates`, body: "Open RoomMate to catch up.", url: "/dashboard/inbox", tag: "roommate-inbox" } }]
       : mine.map((row) => {
         const prefs = (preferences.data.find((entry) => entry.household_id === row.household_id && entry.member_id === recipient)
           ?? defaultNoticePreferences) as NoticePreferences;
-        const zone = zones.data.find((entry) => entry.id === row.household_id)?.time_zone ?? "UTC";
+        const zone = householdSettings.get(row.household_id)?.time_zone ?? "UTC";
         const task = Array.isArray(row.tasks) ? row.tasks[0] : row.tasks;
         const content = noticeContent(row.event_type, prefs.tone, row.message ?? (row.record_id ? detail.get(`${row.event_type}:${row.record_id}`) : null) ?? task?.name);
         return {

@@ -4,20 +4,22 @@ import { Modal } from "@/components/modal";
 import { starterBills, starterChores } from "@/lib/starter-kit";
 import { addStarterBills, addStarterChores, createShareLink } from "./actions";
 
-type Props = { householdId: string; members: number; chores: number; bills: number };
+type Props = { householdId: string; members: number; chores: number; bills: number | null; groceriesEnabled: boolean };
 
-/** A short checklist for an administrator setting up a new flat. It disappears once all three steps are done. */
-export function SetupPanel({ householdId, members, chores, bills }: Props) {
+/** A short checklist for an administrator setting up a new flat. */
+export function SetupPanel({ householdId, members, chores, bills, groceriesEnabled }: Props) {
   const steps = [
-    { done: members >= 2, title: "Invite your roommates", detail: "Send a link on WhatsApp. It takes ten seconds." },
+    { done: members >= 2, title: "Invite your roommates", detail: "Share a link in your flat’s group chat." },
     { done: chores > 0, title: "Add your usual chores", detail: "Pick from common ones. Turns are shared out fairly." },
-    { done: bills > 0, title: "Add your monthly bills", detail: "Rent, wifi and more. Everyone gets reminded." },
+    ...(bills === null ? [] : [{ done: bills > 0, title: "Add your monthly bills", detail: "Set up reminders for rent, wifi, and more." }]),
   ];
   if (steps.every((step) => step.done)) return null;
   return (
-    <section className="panel mb-5">
-      <h2 className="section-title">Set up your home</h2>
-      <p className="muted mt-1 mb-3 text-sm">Three quick steps and RoomMate runs itself.</p>
+    <section className="panel">
+      <div className="section-head">
+        <h2 className="section-title">Set up your home</h2>
+        <span className="chip">{steps.filter((step) => step.done).length} of {steps.length} done</span>
+      </div>
       <ol className="grid gap-3">
         {steps.map((step, index) => (
           <li key={step.title} className="flex items-start gap-3">
@@ -40,7 +42,7 @@ export function SetupPanel({ householdId, members, chores, bills }: Props) {
                     <ActionForm action={addStarterChores.bind(null, householdId)} label="Add chores">
                       <fieldset className="fieldset">
                         <legend>Tick the ones you need</legend>
-                        {starterChores.map((chore) => (
+                        {starterChores.filter((chore) => groceriesEnabled || chore.key !== "groceries").map((chore) => (
                           <label className="check" key={chore.key}>
                             <input type="checkbox" name="chore" value={chore.key} defaultChecked />
                             <span>{chore.name}<span className="hint block">{chore.note}</span></span>

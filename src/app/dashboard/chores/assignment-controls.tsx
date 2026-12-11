@@ -42,11 +42,13 @@ type Props = {
 };
 
 export function AssignmentControls({ householdId, choreId, assigneeId, roster, viewerId, administrator, offer, history, deadline, checkedAt }: Props) {
-    const viewer = roster.find((roommate) => roommate.member_id === viewerId);
+  const viewer = roster.find((roommate) => roommate.member_id === viewerId);
   const candidates = roster.filter((roommate) => roommate.member_id !== assigneeId);
   const previousAssignee = roster.find((roommate) => roommate.member_id === offer?.previous_assignee);
   const offerOpen = offer?.status === "open" && Date.parse(offer.expires_at) > checkedAt;
   const canClaim = offer && offerOpen && viewer?.state === "available" && viewerId !== offer.previous_assignee;
+  const canAssign = administrator && (!assigneeId || candidates.length > 0);
+  if (!offer && !canAssign && history.length === 0) return null;
 
   return (
     <div className="mt-2 grid gap-1 text-sm">
@@ -64,7 +66,7 @@ export function AssignmentControls({ householdId, choreId, assigneeId, roster, v
           )}
         </div>
       )}
-      {administrator && (!assigneeId || candidates.length > 0) && (
+      {canAssign && (
         <div className="mt-1">
           <Modal label={assigneeId ? "Change assignee" : "Assign to a roommate"} title="Assign this chore" kind="link">
             <ActionForm action={assignChore.bind(null, householdId, choreId)} label="Assign chore">

@@ -1,19 +1,17 @@
-import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { Modal } from "@/components/modal";
 import { Avatar } from "@/components/avatar";
 import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { availabilityLabel, type RoommateAvailability } from "@/lib/availability";
-import { getMembership } from "@/lib/households";
+import { requireHouseholdFeature } from "@/lib/households";
 import { becomeAvailable, cancelAvailability, saveAvailability } from "./actions";
 
 export const metadata = { title: "Availability" };
 
 export default async function AvailabilityPage() {
   const { client, userId } = await requireIdentity();
-  const member = await getMembership();
-  if (!member) redirect("/dashboard");
+  const member = await requireHouseholdFeature("availability");
   const id = member.household_id;
   const [roommates, periods] = await Promise.all([
     client.rpc("household_availability", { target_household: id }),

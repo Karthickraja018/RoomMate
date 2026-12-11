@@ -29,6 +29,7 @@ export const titles: Record<string, string> = {
   bill_upcoming: "A shared bill is due soon",
   bill_due: "A bill is due. Add the amount",
   weekly_summary: "Your week at home",
+  weekly_chore_summary: "Your week at home",
   notice_posted: "New on the notice board",
   payment_cancelled: "A payment was cancelled",
   grocery_list_shared: "Groceries needed for a meal",
@@ -46,7 +47,7 @@ export const tamil: Record<string, string> = {
 /** Money and board updates carry their own plain message, so the playful line is left off them. */
 export const plainEvents = new Set([
   "expense_added", "settlement_requested", "settled", "settlement_reminder", "payment_sent", "payment_declined",
-  "bill_upcoming", "bill_due", "weekly_summary", "notice_posted", "payment_cancelled",
+  "bill_upcoming", "bill_due", "weekly_summary", "weekly_chore_summary", "notice_posted", "payment_cancelled",
 ]);
 
 export function linkedRecord(type: string, record: string | null, task: string | null) {
@@ -57,7 +58,7 @@ export function linkedRecord(type: string, record: string | null, task: string |
   if (record && type === "grocery_purchased") return { href: `/dashboard/groceries?state=purchased#trip-${record}`, label: "View shopping trip" };
   if (record && type === "grocery_added") return { href: `/dashboard/groceries#item-${record}`, label: "View shopping list" };
   if (type === "notice_posted") return { href: "/dashboard/board", label: "Open the board" };
-  if (type === "weekly_summary") return { href: "/dashboard", label: "Open RoomMate" };
+  if (type === "weekly_summary" || type === "weekly_chore_summary") return { href: "/dashboard", label: "Open RoomMate" };
   if (type === "bill_due") return { href: "/dashboard/expenses?add=1", label: "Add the amount" };
   if (type === "bill_upcoming") return { href: "/dashboard/expenses", label: "View bills" };
   if (type === "grocery_list_shared") return { href: "/dashboard/groceries", label: "View shopping list" };

@@ -1,22 +1,20 @@
 import { Megaphone, Pin } from "lucide-react";
-import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { Modal } from "@/components/modal";
 import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { householdMembers } from "@/lib/dashboard-data";
 import { zoneFormats } from "@/lib/format";
-import { getMembership } from "@/lib/households";
+import { requireHouseholdFeature } from "@/lib/households";
 import { manageNotice, postNotice, votePoll } from "./actions";
 
 export const metadata = { title: "Notice board" };
 
 export default async function Board() {
   const { client, userId } = await requireIdentity();
-  const membership = await getMembership();
-  if (!membership) redirect("/dashboard");
+  const membership = await requireHouseholdFeature("board");
   const home = membership.household_id;
-  const isAdmin = membership.role === "admin";
+  const isAdmin = membership.adminView;
   const fmt = zoneFormats(membership.time_zone);
   const [people, notices, options, votes] = await Promise.all([
     householdMembers(client, home),

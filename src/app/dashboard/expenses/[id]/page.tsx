@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { ActionForm } from "@/components/action-form";
@@ -9,7 +9,7 @@ import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { householdMembers } from "@/lib/dashboard-data";
 import { categorySuggestions, money, splitMethods, type SplitMethod } from "@/lib/finance";
-import { getMembership } from "@/lib/households";
+import { requireHouseholdFeature } from "@/lib/households";
 import { saveExpense } from "../actions";
 import { ExpenseFields } from "../expense-fields";
 
@@ -19,8 +19,7 @@ export default async function ExpenseDetails({ params }: { params: Promise<{ id:
   const parsed = z.uuid().safeParse((await params).id);
   if (!parsed.success) notFound();
   const { client, userId } = await requireIdentity();
-  const membership = await getMembership();
-  if (!membership) redirect("/dashboard");
+  const membership = await requireHouseholdFeature("expenses");
   const home = membership.household_id;
   const id = parsed.data;
   const [members, record, shares, trip, revisions, categories] = await Promise.all([
@@ -38,7 +37,7 @@ export default async function ExpenseDetails({ params }: { params: Promise<{ id:
   if (!expense) notFound();
   const method = expense.split_method as SplitMethod;
   const name = (member: string) => members.find((entry) => entry.id === member)?.name ?? "Former roommate";
-  const canEdit = membership.role === "admin" || [expense.created_by, expense.payer_id].includes(userId);
+  const canEdit = membership.adminView || [expense.created_by, expense.payer_id].includes(userId);
 
   return (
     <>

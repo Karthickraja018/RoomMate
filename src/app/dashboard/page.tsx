@@ -7,7 +7,7 @@ import { StatusChip } from "@/components/status-chip";
 import { Tally } from "@/components/tally";
 import { requireIdentity } from "@/lib/auth";
 import { activityLabels } from "@/lib/activity-labels";
-import { workStatuses } from "@/lib/chore-status";
+import { finishedStatuses, workStatuses } from "@/lib/chore-status";
 import type { HouseholdReport } from "@/lib/contributions";
 import { householdMembers } from "@/lib/dashboard-data";
 import { zoneFormats } from "@/lib/format";
@@ -19,19 +19,19 @@ import { TimeZone } from "./time-zone-field";
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   const { client, userId } = await requireIdentity();
-  const [membership, profile, query] = await Promise.all([
+  const [membership, query] = await Promise.all([
     getMembership(),
-    client.from("profiles").select("display_name").eq("id", userId).single(),
     searchParams,
   ]);
-  if (profile.error) throw new Error("Could not load profile.");
-  const firstName = profile.data.display_name.split(" ")[0];
 
   const signOutError = query.status === "sign-out-failed"
     ? <p role="alert" className="feedback feedback-error mb-4">Sign-out failed. Try again.</p>
     : null;
 
   if (!membership) {
+    const profile = await client.from("profiles").select("display_name").eq("id", userId).single();
+    if (profile.error) throw new Error("Could not load profile.");
+    const firstName = profile.data.display_name.split(" ")[0];
     return (
       <div className="mx-auto max-w-xl">
         {signOutError}
@@ -58,15 +58,18 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   const householdId = membership.household_id;
   const fmt = zoneFormats(membership.time_zone);
-  const progress = client.rpc("household_report", { home: householdId, period: "week" })
-    .then(({ data, error }) => ({ report: data as HouseholdReport | null, error }));
-  const setup = membership.role === "admin" ? Promise.all([
+  const groceriesEnabled = !membership.disabledFeatures.includes("groceries");
+  const expensesEnabled = !membership.disabledFeatures.includes("expenses");
+  const contributionsEnabled = !membership.disabledFeatures.includes("contributions");
+  const progress = contributionsEnabled ? client.rpc("household_report", { home: householdId, period: "week" })
+    .then(({ data, error }) => ({ report: data as HouseholdReport | null, error })) : null;
+  const setup = membership.adminView ? Promise.all([
     client.from("task_templates").select("id", { count: "exact", head: true }).eq("household_id", householdId),
-    client.from("recurring_bills").select("id", { count: "exact", head: true }).eq("household_id", householdId),
+    expensesEnabled ? client.from("recurring_bills").select("id", { count: "exact", head: true }).eq("household_id", householdId) : null,
   ]) : null;
   const [people, balance, recent, today, mine, setupCounts] = await Promise.all([
     householdMembers(client, householdId),
-    client.rpc("household_balances", { target_household: householdId }).select("net_paise").eq("member_id", userId).maybeSingle(),
+    expensesEnabled ? client.rpc("household_balances", { target_household: householdId }).select("net_paise").eq("member_id", userId).maybeSingle() : null,
     client.from("household_activity").select("id,event_type,created_at,actor_id").eq("household_id", householdId)
       .order("created_at", { ascending: false }).limit(4),
     client.from("tasks").select("id,name,status,due_at,assigned_to,effort_points").eq("household_id", householdId)
@@ -75,11 +78,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       .eq("assigned_to", userId).in("status", workStatuses).order("due_at").limit(8),
     setup,
   ]);
-  if (balance.error || recent.error) throw new Error("Could not load household.");
+  if (balance?.error || recent.error) throw new Error("Could not load household.");
   if (today.error || mine.error) throw new Error("Could not load today's chores.");
-  const net = balance.data?.net_paise ?? 0;
+  const net = balance?.data?.net_paise ?? 0;
   const name = (id: string | null) => (id ? people.find((person) => person.id === id)?.name ?? "Former roommate" : null);
   const now = new Date().getTime();
+  const hasOverdue = mine.data.some((chore) => Date.parse(chore.due_at) < now);
   const balanceTone = net > 0 ? "tone-ok" : net < 0 ? "tone-bad" : "";
 
   return (
@@ -87,25 +91,21 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       {signOutError}
       <header className="page-head">
         <div>
-          <h1 className="page-title">{fmt.greeting}, {firstName}</h1>
+          <h1 className="page-title">Today</h1>
           <p className="page-sub">{fmt.heading} · {membership.name}</p>
         </div>
       </header>
-      {setupCounts && !setupCounts.some((result) => result.error) && (
-        <SetupPanel householdId={householdId} members={people.filter((person) => person.active).length}
-          chores={setupCounts[0].count ?? 0} bills={setupCounts[1].count ?? 0} />
-      )}
-      <div className="mb-5 grid grid-cols-2 gap-3 sm:max-w-md">
-        <Link href="/dashboard/groceries?add=1" className="button"><ShoppingBasket size={18} aria-hidden="true" />Add grocery</Link>
-        <Link href="/dashboard/expenses?add=1" className="button button-secondary"><Wallet size={18} aria-hidden="true" />Add expense</Link>
-      </div>
-
       <div className="split">
         <div className="stack">
-          <section>
-            <div className="section-head"><h2 className="section-title">Your turn</h2>
-              {mine.data.length > 0 && <Link className="text-link text-sm" href="/dashboard/chores?scope=mine">All yours</Link>}</div>
-            <ul className="panel panel-flush rows">
+          <section className="panel panel-flush today-list">
+            <div className="today-list-head">
+              <div>
+                <h2 className="section-title">Your turn</h2>
+                {hasOverdue && <p className="row-meta">Overdue chores first</p>}
+              </div>
+              <Link className="text-link text-sm" href="/dashboard/chores?scope=mine">My chores</Link>
+            </div>
+            <ul className="rows">
               {mine.data.length === 0 && <li className="empty">Nothing assigned to you right now. Check <Link className="text-link" href="/dashboard/chores">the chore list</Link> for anything that needs someone.</li>}
               {mine.data.map((chore) => {
                 const late = Date.parse(chore.due_at) < now;
@@ -114,7 +114,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                     <Link href={`/dashboard/chores/${chore.id}`} className="row-link row-main">
                       <span className="grow">
                         <span className="row-title block">{chore.name}</span>
-                        <span className="row-meta flex flex-wrap items-center gap-x-2">Due {fmt.when(chore.due_at)} <Tally count={chore.effort_points} /></span>
+                        <span className="row-meta flex flex-wrap items-center gap-x-2">Due {fmt.when(chore.due_at)} {contributionsEnabled && <Tally count={chore.effort_points} />}</span>
                       </span>
                       <StatusChip status={chore.status} late={late && chore.status !== "overdue"} />
                       <ChevronRight size={18} className="muted shrink-0" aria-hidden="true" />
@@ -127,7 +127,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
           <section>
             <div className="section-head"><h2 className="section-title">In the house today</h2>
-              <Link className="text-link text-sm" href={`/dashboard/chores`}>Full schedule</Link></div>
+              <Link className="text-link text-sm" href="/dashboard/chores?scope=all">Full schedule</Link></div>
             <ul className="panel panel-flush rows">
               {today.data.length === 0 && <li className="empty">Nothing scheduled today.</li>}
               {today.data.map((chore) => (
@@ -139,7 +139,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                       <span className="row-title block">{chore.name}</span>
                       <span className="row-meta block">{name(chore.assigned_to) ?? "Nobody yet"} · {fmt.when(chore.due_at)}</span>
                     </span>
-                    <StatusChip status={chore.status} />
+                    <StatusChip status={chore.status} late={Date.parse(chore.due_at) < now
+                      && !finishedStatuses.includes(chore.status) && chore.status !== "overdue"} />
                   </Link>
                 </li>
               ))}
@@ -148,17 +149,27 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
 
         <div className="stack">
-          <Link href="/dashboard/expenses" className={`panel panel-tint row-main ${balanceTone}`}>
+          {setupCounts && !setupCounts.some((result) => result?.error) && (
+            <SetupPanel householdId={householdId} members={people.filter((person) => person.active).length}
+              chores={setupCounts[0].count ?? 0} bills={setupCounts[1] ? setupCounts[1].count ?? 0 : null} groceriesEnabled={groceriesEnabled} />
+          )}
+          {(groceriesEnabled || expensesEnabled) && (
+            <div className="flex flex-wrap gap-3" aria-label="Quick actions" role="group">
+              {groceriesEnabled && <Link href="/dashboard/groceries?add=1" className="button button-secondary button-small"><ShoppingBasket size={18} aria-hidden="true" />Add grocery</Link>}
+              {expensesEnabled && <Link href="/dashboard/expenses?add=1" className="button button-secondary button-small"><Wallet size={18} aria-hidden="true" />Add expense</Link>}
+            </div>
+          )}
+          {expensesEnabled && <Link href="/dashboard/expenses" className={`panel panel-tint row-main ${balanceTone}`}>
             <span className="grow">
               <span className="row-meta block">Your balance</span>
               <span className="section-title block">{net > 0 ? `You’re owed ${money(net)}` : net < 0 ? `You owe ${money(-net)}` : "You’re all settled up"}</span>
             </span>
             <ChevronRight size={20} aria-hidden="true" />
-          </Link>
+          </Link>}
 
-          <Suspense fallback={<div className="skeleton h-52" role="status" aria-label="Loading weekly totals" />}>
+          {progress && <Suspense fallback={<div className="skeleton h-52" role="status" aria-label="Loading weekly totals" />}>
             <WeeklySummary progress={progress} userId={userId} />
-          </Suspense>
+          </Suspense>}
 
           <section>
             <div className="section-head"><h2 className="section-title">Lately</h2>

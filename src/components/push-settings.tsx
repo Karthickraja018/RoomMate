@@ -1,6 +1,7 @@
 "use client";
 
 import { Bell, BellOff, Send } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { sendTestPush } from "@/app/dashboard/push/actions";
 import { currentSubscription, detachDevice, enablePush, isApplePhone, isBrave, pushSupported, syncSubscription, vapidPublicKey } from "@/lib/push-client";
@@ -78,7 +79,7 @@ export function PushSetup() {
     <section className="grid gap-3" aria-labelledby="push-heading">
       <div>
         <h3 id="push-heading" className="flex items-center gap-2 font-bold"><Bell size={18} aria-hidden="true" />Notifications outside the app</h3>
-        <p className="muted mt-1 text-sm">Get chore, grocery and payment updates on this device even when RoomMate is closed.</p>
+        <p className="muted mt-1 text-sm">Get updates from your flat on this device, even when RoomMate is closed.</p>
       </div>
       {status === "unconfigured" && <p className="hint">Notifications haven’t been set up on this server yet.</p>}
       {status === "unsupported" && (
@@ -110,13 +111,15 @@ const onDismissed = (callback: () => void) => {
   return () => window.removeEventListener(dismissedEvent, callback);
 };
 
-/** A one-time invitation shown across the dashboard until the person chooses. */
+/** Keep the current device registered across the app and offer setup from Today. */
 export function PushPrompt() {
+  const pathname = usePathname();
   const { status, refresh } = usePushStatus(true);
   const dismissed = useSyncExternalStore(onDismissed, () => window.localStorage.getItem(dismissedKey) === "1", () => true);
   const [busy, setBusy] = useState(false);
 
-  if (status !== "off" || dismissed || (typeof Notification !== "undefined" && Notification.permission !== "default")) return null;
+  if (pathname !== "/dashboard" || status !== "off" || dismissed
+    || (typeof Notification !== "undefined" && Notification.permission !== "default")) return null;
 
   function dismiss() {
     window.localStorage.setItem(dismissedKey, "1");
@@ -131,9 +134,9 @@ export function PushPrompt() {
   }
 
   return (
-    <section className="panel tone-info panel-tint mb-4 flex flex-wrap items-center gap-3" aria-label="Notifications">
+    <section className="panel tone-info panel-tint mt-5 flex flex-wrap items-center gap-3" aria-label="Notifications">
       <Bell size={22} aria-hidden="true" />
-      <p className="grow text-sm font-semibold">Get chore and payment updates on this device, even when RoomMate is closed.</p>
+      <p className="grow text-sm font-semibold">Get updates from your flat on this device, even when RoomMate is closed.</p>
       <div className="flex gap-2">
         <button type="button" className="button button-small" disabled={busy} onClick={turnOn}>Turn on</button>
         <button type="button" className="button button-secondary button-small" onClick={dismiss}>Not now</button>

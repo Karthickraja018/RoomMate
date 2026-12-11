@@ -1,11 +1,10 @@
 import { Lock, Plus } from "lucide-react";
-import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { Modal } from "@/components/modal";
 import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { money, personalCategories } from "@/lib/finance";
-import { getMembership } from "@/lib/households";
+import { requireHouseholdFeature } from "@/lib/households";
 import { ExpenseTabs } from "../expense-tabs";
 import { addPersonalExpense, deletePersonalExpense } from "./actions";
 
@@ -13,8 +12,7 @@ export const metadata = { title: "Private expenses" };
 
 export default async function PersonalExpenses() {
   const { client, userId } = await requireIdentity();
-  const membership = await getMembership();
-  if (!membership) redirect("/dashboard");
+  const membership = await requireHouseholdFeature("expenses");
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: membership.time_zone }).format(new Date());
   const month = today.slice(0, 7);
   const rows = await client.from("personal_expenses").select("id,description,category,amount_paise,spent_on")

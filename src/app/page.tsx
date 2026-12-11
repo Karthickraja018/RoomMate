@@ -31,7 +31,7 @@ export default function Home() {
               <Link href="/login" className="button button-secondary">Sign in</Link>
             </div>
           </div>
-          <div className="relative sm:mb-12">
+          <div className="relative sm:mb-20">
             <figure className="board">
               <figcaption className="board-bar"><span>Today at Maple House</span><span className="chip">Wed 9 Dec</span></figcaption>
               <ul className="rows">
@@ -50,7 +50,7 @@ export default function Home() {
               </ul>
               <div className="tone-bad flex items-center justify-between gap-3 px-4 py-3 text-sm font-semibold"><span>You owe Arun</span><span>₹ 480</span></div>
             </figure>
-            <p className="sticky-note absolute -bottom-3 left-6 hidden w-44 text-sm sm:block">Milk, eggs, dish soap. Urgent!</p>
+            <p className="sticky-note absolute top-full left-6 mt-2 hidden w-44 text-sm sm:block">Milk, eggs, dish soap. Urgent!</p>
           </div>
         </section>
         <section aria-label="What RoomMate does" className="grid gap-6 border-t border-[var(--line-strong)] pt-8 sm:grid-cols-3">

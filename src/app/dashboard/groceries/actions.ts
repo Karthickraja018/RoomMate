@@ -7,6 +7,7 @@ import type { ActionResult } from "@/lib/action-result";
 import { uploadAttachment } from "@/lib/attachments";
 import { requireIdentity } from "@/lib/auth";
 import { decimalUnits, splitInput } from "@/lib/finance";
+import { getMembership } from "@/lib/households";
 
 const errors = new Set([
   "This grocery item is already closed", "Choose a future shopping deadline", "Add groceries before requesting a shopper",
@@ -15,6 +16,7 @@ const errors = new Set([
   "This trip has already been recorded", "Choose pending items with actual quantities and prices",
   "Enter a valid positive shopping total", "Only the assigned shopper can tick items", "Enter a valid quantity and amount",
   "Only the cook can list groceries for this chore", "List between one and 30 groceries", "Check the grocery names, quantities and units", "Percentages must add up to 100%", "Custom shares must add up to the expense total",
+  "This household feature is turned off",
 ]);
 
 function refreshGroceryPages() {
@@ -69,19 +71,24 @@ export async function claimShopping(home: string, task: string) {
 }
 
 export async function recordTrip(home: string, trip: string, task: string, _: ActionResult, form: FormData) {
+  const { client, userId } = await requireIdentity();
+  const membership = await getMembership();
+  if (membership?.household_id !== home || membership.disabledFeatures.includes("groceries")) {
+    return { error: "Groceries are unavailable for this flat." };
+  }
+  const expensesEnabled = !membership.disabledFeatures.includes("expenses");
   const date = z.iso.date().safeParse(form.get("date"));
   const items = z.array(z.uuid()).min(1).max(100).safeParse(form.getAll("item"));
-  const shares = splitInput(form);
-  if (!date.success || !items.success || !shares) return { error: "Choose purchased items, a purchase date, and expense shares." };
+  const shares = expensesEnabled ? splitInput(form) : { method: null, beneficiaries: null };
+  if (!date.success || !items.success || !shares) return { error: "Check the purchased items, date, and any expense shares." };
   const purchased = [];
   for (const item of items.data) {
     const quantity = decimalUnits(form.get(`quantity-${item}`), 3);
-    const price = decimalUnits(form.get(`price-${item}`));
+    const price = expensesEnabled ? decimalUnits(form.get(`price-${item}`)) : 0;
     if (!quantity || quantity > 999999999999 || price === null) return { error: "Enter the quantity and price for every purchased item." };
     purchased.push({ item_id: item, actual_quantity: quantity / 1000, price_paise: price });
   }
-  const { client, userId } = await requireIdentity();
-  const receipt = await uploadAttachment(client, "expense-receipts", home, userId, form.get("receipt"));
+  const receipt = expensesEnabled ? await uploadAttachment(client, "expense-receipts", home, userId, form.get("receipt")) : { path: null, error: null };
   if (receipt.error) return { error: receipt.error };
   const { error } = await client.rpc("record_shopping_trip", {
     home, trip_id: trip, target_task: task, shopping_date: date.data, purchased_items: purchased, ...shares, receipt: receipt.path,

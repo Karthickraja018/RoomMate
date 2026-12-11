@@ -18,18 +18,20 @@ export default async function InboxPage() {
   const membership = await getMembership();
   if (!membership) redirect("/dashboard");
   const id = membership.household_id;
-  const [inbox, preferences] = await Promise.all([
+  const [inbox, preferences, unreadItems] = await Promise.all([
     client.from("chore_notifications").select("id, task_id, record_id, event_type, message, created_at, read_at, tasks(name)")
       .eq("household_id", id).eq("recipient_id", userId).order("created_at", { ascending: false }).limit(50),
     getNoticePreferences(client, id, userId),
+    client.from("chore_notifications").select("id", { count: "exact", head: true })
+      .eq("household_id", id).eq("recipient_id", userId).is("read_at", null),
   ]);
-  if (inbox.error || preferences.error) throw new Error("Could not load inbox.");
+  if (inbox.error || preferences.error || unreadItems.error) throw new Error("Could not load inbox.");
   const prefs = (preferences.data ?? defaultNoticePreferences) as NoticePreferences;
   const format = new Intl.DateTimeFormat("en-IN", {
     timeZone: membership.time_zone, dateStyle: "medium", timeStyle: "short",
   });
   const notifications = inbox.data;
-  const unread = notifications.filter((note) => !note.read_at).length;
+  const unread = unreadItems.count ?? 0;
   return (
     <>
       <PageHead title="Inbox" sub={unread ? `${unread} unread` : "You’re all caught up"} />
@@ -37,7 +39,7 @@ export default async function InboxPage() {
         <div className="stack">
           {unread > 0 && <ActionForm action={readInbox.bind(null, id)} label="Mark all as read" secondary small>{null}</ActionForm>}
           <ul className="panel panel-flush rows">
-            {notifications.length === 0 && <li className="empty">Updates about chores, groceries, and payments will appear here.</li>}
+            {notifications.length === 0 && <li className="empty">Updates from your flat will appear here.</li>}
             {notifications.map((note) => {
               const task = Array.isArray(note.tasks) ? note.tasks[0] : note.tasks;
               const link = linkedRecord(note.event_type, note.record_id, note.task_id);

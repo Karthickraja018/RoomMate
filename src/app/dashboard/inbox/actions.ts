@@ -9,7 +9,7 @@ export async function readInbox(householdId: string): Promise<ActionResult> {
   const { client } = await requireIdentity();
   const { error } = await client.rpc("read_chore_notifications", { target_household: householdId });
   if (error) return { error: "Notifications could not be marked as read." };
-  revalidatePath("/dashboard/inbox");
+  revalidatePath("/dashboard", "layout");
   return { message: "Notifications marked as read." };
 }
 

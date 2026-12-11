@@ -1,20 +1,18 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { Avatar } from "@/components/avatar";
 import { PageHead } from "@/components/page-head";
 import { StatGrid } from "@/components/stat-grid";
 import { Tally } from "@/components/tally";
 import { requireIdentity } from "@/lib/auth";
 import type { HouseholdReport } from "@/lib/contributions";
-import { getMembership } from "@/lib/households";
+import { requireHouseholdFeature } from "@/lib/households";
 
 export const metadata = { title: "Contributions" };
 const periods = { week: "This week", month: "This month", all: "All time" } as const;
 
 export default async function Contributions({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
   const { client, userId } = await requireIdentity();
-  const membership = await getMembership();
-  if (!membership) redirect("/dashboard");
+  const membership = await requireHouseholdFeature("contributions");
   const home = membership.household_id;
   const selected = (await searchParams).period;
   const period = selected === "week" || selected === "all" ? selected : "month";

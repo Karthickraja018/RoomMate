@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { Plus } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
 import { Modal } from "@/components/modal";
@@ -9,7 +8,7 @@ import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { householdMembers } from "@/lib/dashboard-data";
 import { amountInput, categorySuggestions, money, simplifyBalances, upiLink } from "@/lib/finance";
-import { getMembership } from "@/lib/households";
+import { requireHouseholdFeature } from "@/lib/households";
 import { confirmPayment, deleteBill, markPaid, markPaidAmount, cancelPayment, resolveSettlement, saveBill, saveExpense, saveExpenseCategory, saveUpiId } from "./actions";
 import { BillFields, type Bill } from "./bill-fields";
 import { ExpenseTabs } from "./expense-tabs";
@@ -20,10 +19,9 @@ export const metadata = { title: "Expenses" };
 export default async function Expenses({ searchParams }: { searchParams: Promise<{ add?: string }> }) {
   const query = await searchParams;
   const { client, userId } = await requireIdentity();
-  const membership = await getMembership();
-  if (!membership) redirect("/dashboard");
+  const membership = await requireHouseholdFeature("expenses");
   const home = membership.household_id;
-  const admin = membership.role === "admin";
+  const admin = membership.adminView;
   const memberPayments = householdMembers(client, home).then(async (members) => ({
     members,
     profiles: await client.from("profiles").select("id,upi_id").in("id", members.map((member) => member.id)),

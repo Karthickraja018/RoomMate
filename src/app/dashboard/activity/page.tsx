@@ -45,12 +45,13 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   ]);
   if (events.error || metricsResult?.error) throw new Error("Could not load activity.");
   const metrics = metricsResult?.data as Metrics | undefined;
+  const disabled = membership.disabledFeatures;
   const format = new Intl.DateTimeFormat("en-IN", { timeZone: membership.time_zone, dateStyle: "medium", timeStyle: "short" });
   const href = (target: number) => `/dashboard/activity?page=${target}${mine ? "&scope=mine" : ""}`;
 
   return (
     <>
-      <PageHead title="Activity" />
+      <PageHead title="Activity" sub="See what’s changed around the flat" />
       <nav aria-label="Activity scope" className="seg mb-4">
         <Link aria-current={!mine ? "page" : undefined} href="/dashboard/activity">Household</Link>
         <Link aria-current={mine ? "page" : undefined} href="/dashboard/activity?scope=mine">Yours</Link>
@@ -61,10 +62,12 @@ export default async function Activity({ searchParams }: { searchParams: Promise
           { label: "Chores approved", value: `${metrics.approved} / ${metrics.chores}` },
           { label: "Replacements resolved", value: `${metrics.replacement_resolved} / ${metrics.replacement_total}` },
           { label: "Scheduled chores generated today", value: `${metrics.generated_today} / ${metrics.scheduled_today}` },
-          { label: "Grocery items purchased", value: `${metrics.grocery_purchased} / ${metrics.grocery_total}` },
-          { label: "Expense splits reconciled", value: `${metrics.reconciled} / ${metrics.expenses}` },
-          { label: "Completed repayments", value: metrics.settled },
-          { label: "Roommates with verified work", value: metrics.participating },
+          ...(!disabled.includes("groceries") ? [{ label: "Grocery items purchased", value: `${metrics.grocery_purchased} / ${metrics.grocery_total}` }] : []),
+          ...(!disabled.includes("expenses") ? [
+            { label: "Expense splits reconciled", value: `${metrics.reconciled} / ${metrics.expenses}` },
+            { label: "Completed repayments", value: metrics.settled },
+          ] : []),
+          ...(!disabled.includes("contributions") ? [{ label: "Roommates with verified work", value: metrics.participating }] : []),
         ]} />
       </section>}
       <section>

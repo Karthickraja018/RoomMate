@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy, MessageCircle } from "lucide-react";
-import { useActionState, useContext, useEffect, useState, type ReactNode } from "react";
+import { useActionState, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ModalContext, TOAST_EVENT } from "@/components/modal";
 import type { ActionResult } from "@/lib/action-result";
 
@@ -39,6 +39,7 @@ function CopyLink({ link }: { link: string }) {
 
 export function ActionForm({ action, children, label, secondary, danger, small, toast }: Props) {
   const [state, submit, pending] = useActionState(action, {});
+  const errorNote = useRef<HTMLParagraphElement>(null);
   const modal = useContext(ModalContext);
   const saved = state.message && !/^https?:\/\//.test(state.message) ? state.message : null;
   // Inside a popup, a successful save closes it and shows a toast instead of an inline note.
@@ -47,12 +48,15 @@ export function ActionForm({ action, children, label, secondary, danger, small, 
     if (modal) modal.done(saved);
     else if (toast) window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: saved }));
   }, [saved, state, modal, toast]);
+  useEffect(() => {
+    if (state.error) errorNote.current?.focus();
+  }, [state]);
   const tone = danger ? " button-danger" : secondary ? " button-secondary" : "";
 
   return (
-    <form action={submit} className="grid items-start gap-3">
+    <form action={submit} className="grid items-start gap-3" aria-busy={pending}>
       {children}
-      {state.error && <p role="alert" className="feedback feedback-error">{state.error}</p>}
+      {state.error && <p role="alert" tabIndex={-1} ref={errorNote} className="feedback feedback-error">{state.error}</p>}
       {state.message && !(modal && saved) && !(toast && saved) && (/^https?:\/\//.test(state.message) ? <CopyLink link={state.message} /> : <p role="status" className="feedback feedback-ok">{state.message}</p>)}
       <div className="form-actions">
         <button disabled={pending} className={`button${tone}${small ? " button-small" : ""}`}>

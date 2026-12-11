@@ -9,6 +9,8 @@ import { getNoticePreferences } from "@/lib/dashboard-data";
 import { getMembership } from "@/lib/households";
 import { defaultNoticePreferences, type NoticePreferences } from "@/lib/notification-preferences";
 import { Toaster } from "@/components/toaster";
+import { ActionForm } from "@/components/action-form";
+import { setMemberView } from "./actions";
 import { HouseholdLive } from "./household-live";
 
 export const metadata = { title: "Household" };
@@ -45,8 +47,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <>
+      <a className="skip-link" href="#dashboard-content">Skip to content</a>
       <Toaster />
-      <AppNav inboxBadge={<Suspense fallback={null}><InboxBadge count={unread} /></Suspense>}>{signOutForm}</AppNav>
+      <AppNav disabledFeatures={membership.disabledFeatures} inboxBadge={<Suspense fallback={null}><InboxBadge count={unread} /></Suspense>}>{signOutForm}</AppNav>
       <div className="app-body">
         <header className="app-top">
           <div className="app-top-inner">
@@ -54,12 +57,19 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <Suspense fallback={<InboxBell unread={0} />}><DashboardInboxBell count={unread} /></Suspense>
           </div>
         </header>
-        <main className="page">
-          <PushPrompt />
+        <main className="page" id="dashboard-content" tabIndex={-1}>
+          {membership.isAdmin && (
+            <div className="view-bar">
+              <p className={membership.adminView ? "text-sm font-semibold" : "chip chip-info"}>{membership.adminView ? "Admin view" : "Member view"}</p>
+              <ActionForm key={String(membership.adminView)} action={setMemberView.bind(null, membership.adminView)}
+                label={membership.adminView ? "Switch to Member view" : "Back to Admin view"} secondary small>{null}</ActionForm>
+            </div>
+          )}
           <Suspense fallback={null}>
             <DashboardHouseholdLive household={membership.household_id} zone={membership.time_zone} />
           </Suspense>
           {children}
+          <PushPrompt />
         </main>
       </div>
     </>

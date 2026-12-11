@@ -1,10 +1,9 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { PageHead } from "@/components/page-head";
 import { requireIdentity } from "@/lib/auth";
 import { householdMembers } from "@/lib/dashboard-data";
 import { money } from "@/lib/finance";
-import { getMembership } from "@/lib/households";
+import { requireHouseholdFeature } from "@/lib/households";
 import { buildSlices, monthLabel, monthOf, recentMonths } from "@/lib/insights";
 import { ExpenseTabs } from "../expense-tabs";
 import { Columns, PersonBars, Pie } from "./charts";
@@ -14,8 +13,7 @@ export const metadata = { title: "Expense insights" };
 export default async function Insights({ searchParams }: { searchParams: Promise<{ month?: string; view?: string }> }) {
   const query = await searchParams;
   const { client, userId } = await requireIdentity();
-  const membership = await getMembership();
-  if (!membership) redirect("/dashboard");
+  const membership = await requireHouseholdFeature("expenses");
   const home = membership.household_id;
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: membership.time_zone }).format(new Date());
   const months = recentMonths(monthOf(today));

@@ -89,6 +89,84 @@ async function assignedChore(sql, home, assignee) {
   return task.id;
 }
 
+test("household features hide saved records and writes until an administrator restores them", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer]);
+  const otherHome = await create(sql, outsider, "Other flat");
+  const choose = (actor, flags, target = home) => asUser(sql, actor,
+    "select public.set_household_features($1, $2::text[])", [target, flags]);
+  await assert.rejects(() => choose(newcomer, ["board"]), /Only an active administrator/);
+  await assert.rejects(() => choose(admin, ["board"], otherHome), /Only an active administrator/);
+  await assert.rejects(() => choose(admin, ["chores"]), /Choose valid household features/);
+
+  const post = (actor, flat) => asUser(sql, actor,
+    "select public.post_notice($1, 'note', 'Bins on Friday', null, false) as id", [flat]);
+  const [{ id: notice }] = await post(admin, home);
+  const [{ id: otherNotice }] = await post(outsider, otherHome);
+  const saveExpense = (id) => asUser(sql, admin, `select public.save_household_expense($1, $2, null, 'Shared rent',
+    'Rent', 10000, $3, current_date, 'equal', $4::jsonb, null)`, [home, id, admin,
+    JSON.stringify([admin, newcomer].map((member_id) => ({ member_id, basis: 1 })))]);
+  const expense = randomUUID();
+  await saveExpense(expense);
+  const saveAvailability = () => asUser(sql, newcomer,
+    "select public.save_availability($1, 'busy', null, null, 'Personal reason')", [home]);
+  await saveAvailability();
+  const item = () => asUser(sql, admin,
+    "select public.save_grocery_item($1, null, 'Milk', 'Dairy', 1, 'litre', false, '', 5000)", [home]);
+  await item();
+  const chore = await assignedChore(sql, home, admin);
+  await choose(admin, ["groceries", "expenses", "board", "contributions", "availability"]);
+
+  assert.deepEqual(await asUser(sql, newcomer, "select id from public.notices"), []);
+  assert.deepEqual(await asUser(sql, outsider, "select id from public.notices"), [{ id: otherNotice }]);
+  assert.deepEqual(await asUser(sql, newcomer, "select id from public.expenses"), []);
+  assert.deepEqual(await asUser(sql, newcomer, "select * from public.household_balances($1)", [home]), []);
+  assert.deepEqual(await asUser(sql, newcomer, "select id from public.member_availability"), []);
+  assert.deepEqual(await asUser(sql, newcomer, "select id from public.grocery_items"), []);
+  assert.deepEqual(await asUser(sql, newcomer, "select public.household_report($1, 'week') as report", [home]), [{ report: null }]);
+  assert.deepEqual(await asUser(sql, newcomer, "select id from public.tasks where id = $1", [chore]), [{ id: chore }]);
+  assert.deepEqual(await asUser(sql, newcomer,
+    "select event_type from public.chore_notifications where event_type in ('expense_added','notice_posted')"), []);
+  await asUser(sql, newcomer, "select public.read_chore_notifications($1)", [home]);
+  for (const write of [() => post(admin, home), () => saveExpense(randomUUID()), saveAvailability, item]) {
+    await assert.rejects(write, /This household feature is turned off/);
+  }
+
+  await choose(admin, []);
+  assert.deepEqual(await asUser(sql, newcomer, "select id from public.notices"), [{ id: notice }]);
+  assert.deepEqual(await asUser(sql, newcomer, "select id from public.expenses"), [{ id: expense }]);
+  assert.deepEqual(await asUser(sql, newcomer, "select state from public.member_availability"), [{ state: "busy" }]);
+  assert.deepEqual(await asUser(sql, newcomer,
+    "select distinct read_at from public.chore_notifications where event_type in ('expense_added','notice_posted')"), [{ read_at: null }]);
+});
+
+test("flatmates can record a shopping trip and receive chore summaries with expenses turned off", async (t) => {
+  const { sql, home } = await domainHousehold(t, [newcomer]);
+  await asUser(sql, admin, "select public.save_recurring_bill($1, null, 'Rent', 'Rent', 3000000, $2, 15, '{}'::uuid[], true)", [home, admin]);
+  await sql.exec("update public.recurring_bills set last_expense_period = null, last_notice_period = null");
+  await asUser(sql, admin, "select public.set_household_features($1, array['expenses'])", [home]);
+  await asUser(sql, admin, "select public.save_grocery_item($1, null, 'Milk', 'Dairy', 1, 'litre', false, '', null)", [home]);
+  const [{ id: item }] = await asUser(sql, admin, "select id from public.grocery_items");
+  await asUser(sql, admin, "select public.request_grocery_chore($1, current_date + 1, '20:00')", [home]);
+  const [{ task_id: task }] = await asUser(sql, admin, "select task_id from public.current_grocery_work($1)", [home]);
+  await asUser(sql, newcomer, "select public.claim_grocery_chore($1, $2)", [home, task]);
+  const trip = randomUUID();
+  const lines = JSON.stringify([{ item_id: item, actual_quantity: 1 }]);
+  const record = () => asUser(sql, newcomer,
+    "select public.record_shopping_trip($1, $2, $3, current_date, $4::jsonb, null, null, null)", [home, trip, task, lines]);
+  await record();
+  await record();
+  assert.deepEqual(await asUser(sql, admin, "select id, expense_id, total_paise::int from public.shopping_trips"),
+    [{ id: trip, expense_id: null, total_paise: 0 }]);
+  assert.deepEqual(await asUser(sql, admin, "select status from public.tasks where id = $1", [task]), [{ status: "submitted" }]);
+  assert.deepEqual((await sql.query("select recipient_id, message from public.chore_notifications where event_type = 'grocery_purchased' and record_id = $1", [trip])).rows,
+    [{ recipient_id: admin, message: "Roommate 3 finished the shopping: 1 item." }]);
+  await sql.query("select private.run_recurring_bills('2026-12-20T06:00:00Z')");
+  assert.deepEqual((await sql.query("select id from public.expenses")).rows, []);
+  assert.deepEqual((await sql.query("select private.send_weekly_summaries('2026-12-20T06:00:00Z') as sent")).rows, [{ sent: 2 }]);
+  const [{ message }] = await asUser(sql, admin, "select message from public.chore_notifications where event_type = 'weekly_chore_summary'");
+  assert.match(message, /^0 chores done this week/);
+});
+
 test("an emailed invitation requires the intended verified address", async (t) => {
   const { sql, home } = await domainHousehold(t, [memberFour]);
   const email = "roommate@example.test";
@@ -180,6 +258,8 @@ test("shopping purchases link an exact split, partial payments recalculate balan
   assert.deepEqual(await asUser(sql, admin, "select count(*)::int as count, sum(share_paise)::int as total from public.expense_shares where expense_id = $1", [trip]),
     [{ count: 3, total: 1001 }]);
   assert.deepEqual(await asUser(sql, outsider, "select id from public.shopping_trips"), []);
+  assert.deepEqual((await sql.query("select recipient_id, message from public.chore_notifications where event_type = 'grocery_purchased' and record_id = $1", [trip])).rows,
+    [{ recipient_id: admin, message: "Roommate 3 finished the shopping: 1 item, ₹10.01." }]);
   assert.deepEqual(await asUser(sql, admin, "select task_id from public.contribution_awards"), []);
   const balance = async () => (await asUser(sql, admin, "select net_paise::int as balance from public.household_balances($1) where member_id = $2", [home, admin]))[0].balance;
   const before = await balance();

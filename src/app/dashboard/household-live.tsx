@@ -37,12 +37,17 @@ export function HouseholdLive({ member, household, preferences, zone }: {
     if (!config) return;
     const client = createBrowserClient(config.url, config.key);
     let timer: ReturnType<typeof setTimeout> | undefined;
+    function scheduleRefresh() {
+      clearTimeout(timer);
+      timer = setTimeout(() => router.refresh(), 250);
+    }
     const channel = client.channel(`roommate-inbox-${household}`).on("postgres_changes", {
+      event: "UPDATE", schema: "public", table: "households", filter: `id=eq.${household}`,
+    }, scheduleRefresh).on("postgres_changes", {
       event: "INSERT", schema: "public", table: "chore_notifications", filter: `recipient_id=eq.${member}`,
     }, (notice) => {
       if (notice.new.household_id !== household) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => router.refresh(), 250);
+      scheduleRefresh();
       // Devices with notifications on already show them, so only add the in-app popup where they are off.
       if (document.visibilityState === "visible" && (typeof Notification === "undefined" || Notification.permission !== "granted")) {
         window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: titles[notice.new.event_type as string] ?? "New household update" }));

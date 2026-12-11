@@ -91,3 +91,11 @@ Apply migration `202612100009_bills_for_everyone.sql` after `…0007` and `…00
 - **Notifications:** money notifications go only to the people involved and say what the amount means for them.
 
 Migrations `202612100011` to `202612100013`, in order, after `…0010`.
+
+## Household features and Member view
+
+Apply `202612100014_household_features.sql` before running the version with household feature controls. Existing flats start with every feature enabled.
+
+Administrators can open **Household** and use **Household features** to choose what the flat uses. Today and Chores stay available. Turning a feature off hides its records, and turning it back on restores them. Expenses being off pauses recurring bills and payment reminders. Groceries can still record a shopping trip and submit the chore for review when Expenses is off.
+
+Use **Switch to Member view** to work with the member controls while keeping your own chores in view. **Back to Admin view** restores the management controls. The view preference applies in the current browser.
