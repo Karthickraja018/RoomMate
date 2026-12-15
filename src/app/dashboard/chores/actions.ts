@@ -19,6 +19,7 @@ const choreInput = z.object({
 const templateInput = choreInput.extend({
   recurrence: z.enum(["daily", "weekly"]),
   weekday: z.coerce.number().int().min(1).max(7).default(1),
+  days: z.array(z.coerce.number().int().min(1).max(7)).max(7),
   active: z.literal("on").optional(),
 });
 
@@ -60,8 +61,9 @@ export async function createChore(householdId: string, _: ActionResult, form: Fo
 }
 
 export async function saveTemplate(householdId: string, templateId: string | null, _: ActionResult, form: FormData): Promise<ActionResult> {
-  const input = templateInput.safeParse(Object.fromEntries(form));
+  const input = templateInput.safeParse({ ...Object.fromEntries(form), days: form.getAll("days") });
   if (!input.success) return { error: "Check the chore details and schedule." };
+  if (input.data.recurrence === "daily" && input.data.days.length === 0) return { error: "Pick at least one day for this chore." };
   const { client } = await requireIdentity();
   const order = z.array(z.uuid()).max(6).safeParse(form.getAll("rotation"));
   if (!order.success) return { error: "Choose each roommate at most once." };
@@ -70,6 +72,7 @@ export async function saveTemplate(householdId: string, templateId: string | nul
     target_template: templateId,
     frequency: input.data.recurrence,
     weekly_day: input.data.recurrence === "weekly" ? input.data.weekday : null,
+    chosen_days: input.data.recurrence === "daily" ? [...new Set(input.data.days)].sort() : null,
     first_day: input.data.date,
     enabled: Boolean(input.data.active),
   });

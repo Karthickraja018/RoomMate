@@ -17,6 +17,12 @@ import { cancelChore, createChore, deleteChore, deleteTemplate, saveTemplate } f
 import { AssignmentControls, type AssignmentEvent, type ReplacementOffer } from "./assignment-controls";
 import { ChoreFields } from "./chore-fields";
 
+const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+function dayLabel(days: number[] | null) {
+  if (!days || days.length === 7) return "Every day";
+  return [...days].sort().map((day) => dayNames[day - 1]).join(", ");
+}
+
 export const metadata = { title: "Chores" };
 
 export default async function Chores({ searchParams }: { searchParams: Promise<{ status?: string; date?: string; scope?: string; add?: string }> }) {
@@ -50,10 +56,10 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
     : taskQuery.order("scheduled_on", { ascending: false }).order("due_at");
   const [tasks, templates, roommates, rotation] = await Promise.all([
     ordered.limit(51),
-    client.from("task_templates").select("id, name, description, category, priority, effort_points, evidence_required, recurrence, weekday, due_time, starts_on, active")
+    !admin ? { data: [], error: null } : client.from("task_templates").select("id, name, description, category, priority, effort_points, evidence_required, recurrence, weekday, days, due_time, starts_on, active")
       .eq("household_id", id).order("name"),
     client.rpc("household_availability", { target_household: id }),
-    client.from("task_template_rotation").select("template_id, position, member_id").eq("household_id", id).order("position"),
+    !admin ? { data: [], error: null } : client.from("task_template_rotation").select("template_id, position, member_id").eq("household_id", id).order("position"),
   ]);
   if (tasks.error || templates.error || roommates.error || rotation.error) throw new Error("Could not load chores.");
   const visibleTasks = tasks.data.slice(0, 50);
@@ -180,10 +186,10 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
           </ul>
           {tasks.data.length > 50 && <p className="muted text-sm">Showing 50 chores. Use the filters to narrow the list.</p>}
         </div>
-        <section className="panel">
+        {admin && <section className="panel">
           <div className="section-head flex-wrap">
             <h2 className="section-title">Recurring chores</h2>
-            {admin && (
+            {(
               <div className="flex flex-wrap gap-2">
               {groceriesEnabled && <Modal label="Grocery buyer" title="Set the daily grocery buyer" small kind="secondary" icon={<ShoppingBasket size={16} aria-hidden="true" />}>
                 <ActionForm action={saveTemplate.bind(null, id, null)} label="Save grocery buyer">
@@ -203,14 +209,14 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
               </div>
             )}
           </div>
-          <p className="muted mb-2 text-sm">Repeat on a schedule. {admin ? "Set the order roommates take turns, or leave it automatic." : "Each turn goes to the next roommate."}</p>
+          <p className="muted mb-2 text-sm">Repeat on a schedule. Set the days and the order roommates take turns, or leave the order automatic.</p>
           {templates.data.length === 0 && <p className="muted py-2 text-sm">No recurring chores yet.</p>}
           <ul className="rows">
             {templates.data.map((template) => (
               <li key={template.id} className="row-main">
                 <span className="grow">
                   <span className="row-title block">{template.name}</span>
-                  <span className="row-meta block">{template.active ? (template.recurrence === "daily" ? "Every day" : "Every week") : "Paused"} · due {template.due_time.slice(0, 5)} · {template.category}</span>
+                  <span className="row-meta block">{template.active ? (template.recurrence === "daily" ? dayLabel(template.days) : "Every week") : "Paused"} · due {template.due_time.slice(0, 5)} · {template.category}</span>
                   <span className="row-meta block">{orders.get(template.id)?.length
                     ? `${template.category === "Groceries" ? "Buyers" : "Order"}: ${orders.get(template.id)!.map(firstName).join(" → ")}`
                     : "Turns shared out automatically"}</span>
@@ -234,7 +240,7 @@ export default async function Chores({ searchParams }: { searchParams: Promise<{
               </li>
             ))}
           </ul>
-        </section>
+        </section>}
       </div>
     </>
   );
